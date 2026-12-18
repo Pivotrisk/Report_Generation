@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Survey Report - Case Details</title>
+  <link rel="stylesheet" href="../style/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-name">Pivot Risk</span>
+      <span class="brand-tag">Risk Management &amp; Advisory</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <p class="eyebrow">Survey Report</p>
+    <h1>Case Details</h1>
+    <p class="subtitle">Enter the basic details of the survey. Fields marked with a red * are required.</p>
+
+    <form id="surveyForm" method="POST" enctype="multipart/form-data">
+      <div class="grid">
+        <!-- Row 1 -->
+        <div class="field">
+          <label for="name_of_insurer_company" class="required">Name of Insurer</label>
+          <select id="name_of_insurer_company" name="name_of_insurer_company" required>
+            <option value="" disabled selected>-- Select Insurer --</option>
+            <option>Nepal Insurance Company Limited</option>
+            <option>The Oriental Insurance Company Limited</option>
+            <option>Rastriya Beema Company Limited</option>
+            <option>National Insurance Company Limited</option>
+            <option>United Ajod Insurance Limited</option>
+            <option>Neco Insurance Limited</option>
+            <option>Sagarmatha Lumbini Insurance Company Limited</option>
+            <option>Prabhu Insurance Limited</option>
+            <option>IGI Prudential Insurance Limited</option>
+            <option>Shikhar Insurance Company Limited</option>
+            <option>NLG Insurance Company Limited</option>
+            <option>Siddhartha Premier Insurance Limited</option>
+            <option>Himalayan Everest Insurance Limited</option>
+            <option>Sanima GIC Insurance Limited</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="lob" class="required">LOB</label>
+          <select id="lob" name="lob" required>
+            <option value="" disabled selected>-- Select LOB --</option>
+            <option value="Property">Property</option>
+            <option value="Marine">Marine</option>
+            <option value="Motor">Motor</option>
+            <option value="Engineering">Engineering</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="name_of_insured" class="required">Name of Insured</label>
+          <input type="text" id="name_of_insured" name="name_of_insured" placeholder="Name" required>
+        </div>
+
+        <!-- Row 2 -->
+        <div class="field">
+          <label for="survey_date" class="required">Date of Survey</label>
+          <input type="date" id="survey_date" name="survey_date" required>
+        </div>
+
+        <div class="field">
+          <label for="place_of_survey" class="required">Place of Survey</label>
+          <input type="text" id="place_of_survey" name="place_of_survey" placeholder="Enter text" required>
+        </div>
+
+        <div class="field">
+          <label for="survey_report_number" class="required">Survey Report No.</label>
+          <input type="text" id="survey_report_number" name="survey_report_number" placeholder="Enter report number" required>
+        </div>
+
+        <!-- Row 3 -->
+        <div class="field">
+          <label for="type_of_policy" class="required">Type of Policy</label>
+          <select id="type_of_policy" name="type_of_policy" required disabled>
+            <option value="" disabled selected>-- Select LOB first --</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="surveyed_by" class="required">Surveyed By</label>
+          <select id="surveyed_by" name="surveyed_by" required>
+            <option value="" disabled selected>-- Select Surveyor --</option>
+            <option>Udaya Raj Adhikari</option>
+            <option>Krishna Aryal</option>
+            <option>Sudhir Thapa</option>
+            <option value="Others">Others</option>
+          </select>
+          <input type="text" id="surveyed_by_other" name="surveyed_by_other"
+                 class="other-input" placeholder="Enter surveyor's name"
+                 aria-label="Surveyor's name" hidden disabled>
+        </div>
+      </div>
+
+      <!-- Uploads -->
+      <section class="uploads">
+        <h2 class="section-title">Attachments</h2>
+
+        <div class="upload-grid">
+          <div class="upload-card">
+            <label for="documents" class="upload-label">Documents (PDF)</label>
+            <p class="notice notice-red">All documents should be inserted here in PDF form.</p>
+            <div class="dropzone">
+              <input type="file" id="documents" name="documents" accept="application/pdf,.pdf" multiple>
+              <div class="dropzone-text">
+                <strong>Click to choose PDFs</strong> or drag them here
+                <span>Only .pdf files are accepted</span>
+              </div>
+            </div>
+            <p class="upload-error" id="documents-error" role="alert"></p>
+            <ul class="file-list" id="documents-list"></ul>
+          </div>
+
+          <div class="upload-card">
+            <label for="photos" class="upload-label">Photos</label>
+            <p class="notice notice-blue">Only damage photos should be inserted here.</p>
+            <div class="dropzone">
+              <input type="file" id="photos" name="photos" accept="image/*" multiple>
+              <div class="dropzone-text">
+                <strong>Click to choose photos</strong> or drag them here
+                <span>JPG, PNG and other image files</span>
+              </div>
+            </div>
+            <p class="upload-error" id="photos-error" role="alert"></p>
+            <ul class="file-list" id="photos-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="reset" class="btn-secondary">Reset</button>
+        <button type="submit" class="btn-primary">Submit</button>
+      </div>
+    </form>
+  </main>
+
+  <footer class="site-footer">&copy; Pivot Risk &middot; Risk Management &amp; Advisory</footer>
+
+  <script>
+    const POLICY_TYPES = {
+      Property: ["EEI", "Stock", "P&M", "Assets", "Assets with P&M", "Household Policy", "Burglary & Theft"],
+      Marine: ["Open Marine", "Close Marine"],
+      Motor: ["Third Party", "Comprehensive"],
+      Engineering: ["CAR", "CPM", "EAR"]
+    };
+
+    const lobSelect = document.getElementById("lob");
+    const policySelect = document.getElementById("type_of_policy");
+
+    function populatePolicyTypes(lob) {
+      policySelect.innerHTML = "";
+      const placeholder = new Option(lob ? "-- Select Type of Policy --" : "-- Select LOB first --", "");
+      placeholder.disabled = true;
+      placeholder.selected = true;
+      policySelect.add(placeholder);
+
+      (POLICY_TYPES[lob] || []).forEach(type => policySelect.add(new Option(type, type)));
+      policySelect.disabled = !lob;
+    }
+
+    lobSelect.addEventListener("change", () => populatePolicyTypes(lobSelect.value));
+
+    // ---------- Surveyed By: "Others" reveals a required text box ----------
+    const surveyorSelect = document.getElementById("surveyed_by");
+    const surveyorOther = document.getElementById("surveyed_by_other");
+
+    function toggleSurveyorOther() {
+      const isOther = surveyorSelect.value === "Others";
+      surveyorOther.hidden = !isOther;
+      surveyorOther.disabled = !isOther;
+      surveyorOther.required = isOther;
+      if (isOther) surveyorOther.focus();
+      else surveyorOther.value = "";
+    }
+
+    surveyorSelect.addEventListener("change", toggleSurveyorOther);
+
+    // ---------- File uploads ----------
+    const isPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    const isImage = f => f.type.startsWith("image/");
+
+    function formatSize(bytes) {
+      if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    // Keeps only allowed files in the input and lists them; rejects the rest with a message.
+    function setupUpload(inputId, isAllowed, rejectMessage) {
+      const input = document.getElementById(inputId);
+      const list = document.getElementById(inputId + "-list");
+      const error = document.getElementById(inputId + "-error");
+      const dropzone = input.closest(".dropzone");
+      let kept = [];
+
+      function sync() {
+        const dt = new DataTransfer();
+        kept.forEach(f => dt.items.add(f));
+        input.files = dt.files;
+
+        list.innerHTML = "";
+        kept.forEach((file, i) => {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          name.className = "file-name";
+          name.textContent = file.name;
+          const size = document.createElement("span");
+          size.className = "file-size";
+          size.textContent = formatSize(file.size);
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "file-remove";
+          remove.setAttribute("aria-label", "Remove " + file.name);
+          remove.textContent = "×";
+          remove.addEventListener("click", () => { kept.splice(i, 1); sync(); });
+          li.append(name, size, remove);
+          list.appendChild(li);
+        });
+      }
+
+      input.addEventListener("change", () => {
+        const incoming = Array.from(input.files);
+        const rejected = incoming.filter(f => !isAllowed(f));
+        incoming.filter(isAllowed).forEach(f => {
+          if (!kept.some(k => k.name === f.name && k.size === f.size)) kept.push(f);
+        });
+        error.textContent = rejected.length
+          ? rejectMessage + " Not added: " + rejected.map(f => f.name).join(", ")
+          : "";
+        sync();
+      });
+
+      ["dragenter", "dragover"].forEach(evt =>
+        input.addEventListener(evt, () => dropzone.classList.add("is-dragover")));
+      ["dragleave", "drop"].forEach(evt =>
+        input.addEventListener(evt, () => dropzone.classList.remove("is-dragover")));
+
+      return () => { kept = []; error.textContent = ""; sync(); };
+    }
+
+    const resetDocuments = setupUpload("documents", isPdf, "Only PDF files are allowed.");
+    const resetPhotos = setupUpload("photos", isImage, "Only image files are allowed.");
+
+    // Clear dependent dropdown and uploads when the form is reset
+    document.getElementById("surveyForm").addEventListener("reset", () => {
+      setTimeout(() => {
+        populatePolicyTypes("");
+        toggleSurveyorOther();
+        resetDocuments();
+        resetPhotos();
+      }, 0);
+    });
+  </script>
+</body>
+</html>

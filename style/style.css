@@ -1,0 +1,438 @@
+/* =========================================================
+   Survey Report – Case Details
+   Palette and type follow the Pivot Risk brand (pivotrisks.com)
+   ========================================================= */
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root {
+  --ink:          #0d2349;   /* navy – headings, header band */
+  --deep-blue:    #163d7f;
+  --brand-blue:   #2157b7;
+  --brand-red:    #c72f2b;
+  --brand-red-dk: #a82420;
+  --slate:        #586f8a;
+  --paper:        #f4f7fb;
+  --paper-dim:    #edf2fa;
+  --white:        #ffffff;
+  --line:         #d9e2f0;
+  --text:         #1a2233;
+
+  --serif: 'Fraunces', Georgia, serif;
+  --sans:  'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --radius: 4px;
+  --shadow: 0 10px 30px rgba(13, 35, 73, 0.08), 0 2px 6px rgba(13, 35, 73, 0.05);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Header band ---------- */
+.site-header {
+  position: relative;
+  background: linear-gradient(120deg, var(--ink) 0%, var(--deep-blue) 100%);
+  color: var(--white);
+  padding: 22px clamp(20px, 5vw, 72px);
+}
+
+/* Red → blue rule under the header, as on pivotrisks.com */
+.site-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--brand-red) 0 25%, var(--brand-blue) 72%, var(--deep-blue));
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.brand-name {
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.brand-tag {
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #c9d6ec;
+}
+
+/* ---------- Card ---------- */
+.container {
+  max-width: 1100px;
+  margin: 48px auto;
+  padding: 40px 44px 36px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--brand-red);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--brand-red);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.subtitle {
+  margin: 0 0 32px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--slate);
+  font-size: 0.95rem;
+}
+
+/* ---------- Form grid ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 26px 32px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+label {
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.required::after {
+  content: " *";
+  color: var(--brand-red);
+}
+
+input,
+select {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+input::placeholder { color: #9aa8bb; }
+
+input:hover,
+select:hover:not(:disabled) {
+  border-color: #b5c4dc;
+}
+
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(33, 87, 183, 0.15);
+}
+
+/* Custom dropdown arrow in brand blue */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%232157b7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+
+/* Free-text box shown under a dropdown when "Others" is chosen */
+.other-input {
+  margin-top: 10px;
+}
+
+.other-input[hidden] {
+  display: none;
+}
+
+select:disabled {
+  background-color: var(--paper-dim);
+  color: #9aa8bb;
+  cursor: not-allowed;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+/* Invalid fields after the user has interacted with them */
+input:user-invalid,
+select:user-invalid {
+  border-color: var(--brand-red);
+  box-shadow: 0 0 0 3px rgba(199, 47, 43, 0.12);
+}
+
+/* ---------- Uploads ---------- */
+.uploads {
+  margin-top: 40px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.section-title {
+  margin: 0 0 20px;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 28px 32px;
+}
+
+.upload-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.upload-label {
+  font-size: 0.95rem;
+}
+
+.notice {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-left: 4px solid;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.notice-red {
+  border-color: var(--brand-red);
+  background: rgba(199, 47, 43, 0.07);
+  color: var(--brand-red-dk);
+}
+
+.notice-blue {
+  border-color: var(--brand-blue);
+  background: rgba(33, 87, 183, 0.07);
+  color: var(--deep-blue);
+}
+
+.dropzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  padding: 24px;
+  border: 2px dashed #b5c4dc;
+  border-radius: var(--radius);
+  background: var(--paper);
+  text-align: center;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.dropzone:hover,
+.dropzone.is-dragover {
+  border-color: var(--brand-blue);
+  background: var(--paper-dim);
+}
+
+.dropzone:focus-within {
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(33, 87, 183, 0.15);
+}
+
+/* The real file input covers the zone, so clicking and dropping both work */
+.dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dropzone-text {
+  color: var(--slate);
+  font-size: 0.92rem;
+  pointer-events: none;
+}
+
+.dropzone-text strong {
+  color: var(--brand-blue);
+  font-weight: 600;
+}
+
+.dropzone-text span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: #8796ab;
+}
+
+.upload-error {
+  margin: 8px 0 0;
+  color: var(--brand-red);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.upload-error:empty { display: none; }
+
+.file-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.file-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  font-size: 0.88rem;
+}
+
+.file-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.file-size {
+  color: var(--slate);
+  font-size: 0.8rem;
+}
+
+.file-list .file-remove {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--slate);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.file-list .file-remove:hover {
+  background: rgba(199, 47, 43, 0.1);
+  color: var(--brand-red);
+}
+
+/* ---------- Actions ---------- */
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+button {
+  padding: 12px 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-primary {
+  background: var(--brand-red);
+  border-color: var(--brand-red);
+  color: var(--white);
+}
+
+.btn-primary:hover {
+  background: var(--deep-blue);
+  border-color: var(--deep-blue);
+}
+
+.btn-secondary {
+  background: transparent;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.btn-secondary:hover {
+  background: var(--ink);
+  color: var(--white);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+/* ---------- Footer ---------- */
+.site-footer {
+  padding: 0 20px 32px;
+  text-align: center;
+  color: var(--slate);
+  font-size: 0.8rem;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .grid { grid-template-columns: 1fr; }
+  .upload-grid { grid-template-columns: 1fr; }
+  .container { margin: 20px 12px; padding: 28px 20px; }
+  .actions { flex-direction: column-reverse; }
+  button { width: 100%; }
+}
