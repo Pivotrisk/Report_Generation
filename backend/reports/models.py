@@ -1,4 +1,8 @@
+import os
+import uuid
+
 from django.db import models
+from django.utils.text import get_valid_filename
 
 
 class Case(models.Model):
@@ -48,3 +52,38 @@ class Case(models.Model):
         if self.surveyed_by == "Others" and self.surveyed_by_other:
             return self.surveyed_by_other
         return self.surveyed_by
+
+
+def case_document_upload_to(instance, filename):
+    """Store uploads in a case-specific directory."""
+    safe_name = get_valid_filename(os.path.basename(filename))
+    unique_name = f"{uuid.uuid4().hex}_{safe_name}"
+    return f"cases/{instance.case_id}/{instance.file_type}/{unique_name}"
+
+
+class CaseDocument(models.Model):
+    """A file attached to a survey case (PDF document or damage photo)."""
+
+    class FileType(models.TextChoices):
+        DOCUMENT = "document", "Document (PDF)"
+        PHOTO = "photo", "Photo"
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    file = models.FileField(upload_to=case_document_upload_to)
+    file_type = models.CharField(max_length=20, choices=FileType.choices)
+    original_filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100, blank=True, default="")
+    file_size = models.PositiveBigIntegerField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["uploaded_at", "id"]
+        verbose_name = "Case Document"
+        verbose_name_plural = "Case Documents"
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.original_filename}"

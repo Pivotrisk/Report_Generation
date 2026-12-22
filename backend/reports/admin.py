@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Case
+from .models import Case, CaseDocument
 
 
 @admin.register(Case)
@@ -50,3 +50,11 @@ class CaseAdmin(admin.ModelAdmin):
             },
         ),
     )
+
+
+@admin.register(CaseDocument)
+class CaseDocumentAdmin(admin.ModelAdmin):
+    list_display = ("id", "case", "file_type", "original_filename", "file_size", "uploaded_at")
+    list_filter = ("file_type", "uploaded_at")
+    search_fields = ("original_filename", "case__survey_report_number", "case__name_of_insured")
+    readonly_fields = ("uploaded_at",)
