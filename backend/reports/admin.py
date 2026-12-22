@@ -1,3 +1,52 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import Case
+
+
+@admin.register(Case)
+class CaseAdmin(admin.ModelAdmin):
+    list_display = (
+        "survey_report_number",
+        "name_of_insured",
+        "lob",
+        "survey_date",
+        "status",
+        "created_at",
+    )
+    list_filter = ("lob", "status", "survey_date", "created_at")
+    search_fields = (
+        "survey_report_number",
+        "name_of_insured",
+        "name_of_insurer_company",
+        "place_of_survey",
+        "surveyed_by",
+    )
+    readonly_fields = ("created_at", "updated_at")
+    fieldsets = (
+        (
+            "Case Details",
+            {
+                "fields": (
+                    "name_of_insurer_company",
+                    "lob",
+                    "name_of_insured",
+                    "survey_date",
+                    "place_of_survey",
+                    "survey_report_number",
+                    "type_of_policy",
+                    "surveyed_by",
+                    "surveyed_by_other",
+                )
+            },
+        ),
+        (
+            "Workflow",
+            {
+                "fields": (
+                    "status",
+                    "created_at",
+                    "updated_at",
+                )
+            },
+        ),
+    )
