@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Case, CaseDocument
+from .models import Case, CaseDocument, SurveyNote
 
 
 @admin.register(Case)

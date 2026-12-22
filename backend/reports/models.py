@@ -1,6 +1,7 @@
 import os
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.utils.text import get_valid_filename
 
@@ -87,3 +88,32 @@ class CaseDocument(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.original_filename}"
+
+
+class SurveyNote(models.Model):
+    """Surveyor observation or additional note attached to a case."""
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="survey_notes",
+    )
+    note = models.TextField()
+    author_name = models.CharField(max_length=255)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="survey_notes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "Survey Note"
+        verbose_name_plural = "Survey Notes"
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - note by {self.author_name}"
