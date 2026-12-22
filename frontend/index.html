@@ -135,9 +135,28 @@
 
       <div class="actions">
         <button type="reset" class="btn-secondary">Reset</button>
-        <button type="submit" class="btn-primary">Submit</button>
+        <button type="submit" class="btn-primary" id="generateBtn">Generate Report</button>
+        <button type="button" class="btn-outline" id="viewReportBtn" hidden>View Report</button>
+      </div>
+
+      <div id="statusArea" class="status-area" role="status" aria-live="polite" hidden>
+        <span class="status-indicator" id="statusIndicator" aria-hidden="true"></span>
+        <span id="statusText" class="status-text"></span>
       </div>
     </form>
+
+    <section id="reportSection" class="report-section" hidden aria-labelledby="reportTitle">
+      <div class="report-header">
+        <div>
+          <p class="eyebrow">Generated Output</p>
+          <h2 id="reportTitle" class="section-title report-title">Survey Report</h2>
+        </div>
+        <button type="button" class="btn-secondary btn-small" id="closeReportBtn">Close</button>
+      </div>
+      <div id="reportContent" class="report-content">
+        <p class="report-placeholder">No report generated yet. Fill in the case details and click <strong>Generate Report</strong>.</p>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">&copy; Pivot Risk &middot; Risk Management &amp; Advisory</footer>
@@ -246,13 +265,134 @@
     const resetDocuments = setupUpload("documents", isPdf, "Only PDF files are allowed.");
     const resetPhotos = setupUpload("photos", isImage, "Only image files are allowed.");
 
+    // ---------- Report generation / status ----------
+    const form = document.getElementById("surveyForm");
+    const generateBtn = document.getElementById("generateBtn");
+    const viewReportBtn = document.getElementById("viewReportBtn");
+    const statusArea = document.getElementById("statusArea");
+    const statusText = document.getElementById("statusText");
+    const reportSection = document.getElementById("reportSection");
+    const reportContent = document.getElementById("reportContent");
+    const closeReportBtn = document.getElementById("closeReportBtn");
+
+    function setStatus(state, message) {
+      statusArea.hidden = !message;
+      statusArea.classList.remove("is-processing", "is-success", "is-error");
+      if (state) statusArea.classList.add(state);
+      statusText.textContent = message || "";
+    }
+
+    function getFieldValue(id) {
+      const el = document.getElementById(id);
+      return el ? el.value.trim() : "";
+    }
+
+    function getSurveyorName() {
+      const selected = getFieldValue("surveyed_by");
+      if (selected === "Others") return getFieldValue("surveyed_by_other") || "Others";
+      return selected;
+    }
+
+    function getFileNames(inputId) {
+      const input = document.getElementById(inputId);
+      return input ? Array.from(input.files).map(f => f.name) : [];
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function buildReport() {
+      const data = [
+        ["Name of Insurer", getFieldValue("name_of_insurer_company")],
+        ["LOB", getFieldValue("lob")],
+        ["Name of Insured", getFieldValue("name_of_insured")],
+        ["Date of Survey", getFieldValue("survey_date")],
+        ["Place of Survey", getFieldValue("place_of_survey")],
+        ["Survey Report No.", getFieldValue("survey_report_number")],
+        ["Type of Policy", getFieldValue("type_of_policy")],
+        ["Surveyed By", getSurveyorName()]
+      ];
+
+      const docs = getFileNames("documents");
+      const photos = getFileNames("photos");
+
+      const metaHtml = data.map(([label, value]) => `
+        <div class="report-meta-item">
+          <span class="report-meta-label">${escapeHtml(label)}</span>
+          <span class="report-meta-value">${escapeHtml(value || "—")}</span>
+        </div>
+      `).join("");
+
+      const listBlock = (title, items, emptyText) => `
+        <div class="report-block">
+          <h3>${escapeHtml(title)}</h3>
+          ${items.length
+            ? `<ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`
+            : `<p class="report-placeholder">${escapeHtml(emptyText)}</p>`}
+        </div>
+      `;
+
+      reportContent.innerHTML = `
+        <div class="report-meta">${metaHtml}</div>
+        ${listBlock("Documents (PDF)", docs, "No documents attached.")}
+        ${listBlock("Photos", photos, "No photos attached.")}
+        <p class="report-note">This report summary was generated from the case details entered above. Review the information before sharing.</p>
+      `;
+    }
+
+    function resetReportUI() {
+      setStatus("", "");
+      viewReportBtn.hidden = true;
+      reportSection.hidden = true;
+      reportContent.innerHTML = '<p class="report-placeholder">No report generated yet. Fill in the case details and click <strong>Generate Report</strong>.</p>';
+      generateBtn.disabled = false;
+      generateBtn.textContent = "Generate Report";
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!form.reportValidity()) return;
+
+      generateBtn.disabled = true;
+      generateBtn.textContent = "Generating...";
+      viewReportBtn.hidden = true;
+      reportSection.hidden = true;
+      setStatus("is-processing", "Generating report, please wait...");
+
+      // Simulated processing step. Replace with a real fetch() call when a backend endpoint is available.
+      window.setTimeout(() => {
+        buildReport();
+        setStatus("is-success", "Report generated successfully. Click \"View Report\" to open it.");
+        generateBtn.disabled = false;
+        generateBtn.textContent = "Generate Report";
+        viewReportBtn.hidden = false;
+      }, 1200);
+    });
+
+    viewReportBtn.addEventListener("click", () => {
+      reportSection.hidden = false;
+      reportSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    closeReportBtn.addEventListener("click", () => {
+      reportSection.hidden = true;
+      viewReportBtn.focus();
+    });
+
     // Clear dependent dropdown and uploads when the form is reset
-    document.getElementById("surveyForm").addEventListener("reset", () => {
+    form.addEventListener("reset", () => {
       setTimeout(() => {
         populatePolicyTypes("");
         toggleSurveyorOther();
         resetDocuments();
         resetPhotos();
+        resetReportUI();
       }, 0);
     });
   </script>
