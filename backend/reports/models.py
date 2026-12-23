@@ -238,3 +238,53 @@ class ReportArtifact(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.format} v{self.version}"
+
+
+class ReviewRecord(models.Model):
+    """Human review decision for a generated report artifact."""
+
+    class Decision(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        CHANGES_REQUESTED = "changes_requested", "Changes Requested"
+        REJECTED = "rejected", "Rejected"
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="review_records",
+    )
+    report_artifact = models.ForeignKey(
+        ReportArtifact,
+        on_delete=models.CASCADE,
+        related_name="review_records",
+    )
+    reviewer_name = models.CharField(max_length=255)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="review_records",
+    )
+    decision = models.CharField(
+        max_length=30,
+        choices=Decision.choices,
+        default=Decision.PENDING,
+    )
+    comments = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Review Record"
+        verbose_name_plural = "Review Records"
+
+    def clean(self):
+        super().clean()
+        if self.report_artifact_id and self.case_id and self.report_artifact.case_id != self.case_id:
+            raise ValidationError({"report_artifact": "Report artifact must belong to the same case."})
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.decision} by {self.reviewer_name}"

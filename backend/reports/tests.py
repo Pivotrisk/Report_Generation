@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, CaseDocument, ExtractedFact, ReportArtifact, SurveyNote
+from .models import Case, CaseDocument, ExtractedFact, ReportArtifact, ReviewRecord, SurveyNote
 
 
 class SurveyNoteModelTests(TestCase):
@@ -319,3 +319,71 @@ class ReportArtifactModelTests(TestCase):
             file_name="r2.docx",
         )
         self.assertEqual(case.report_artifacts.count(), 2)
+
+
+class ReviewRecordModelTests(TestCase):
+    def create_case(self, report_number="RR-001", insured="Insured A"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured=insured,
+            survey_date=date(2026, 12, 1),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by="Udaya Raj Adhikari",
+        )
+
+    def create_artifact(self, case, name="report.md"):
+        return ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile(name, b"content", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name=name,
+        )
+
+    def test_create_review_record(self):
+        case = self.create_case()
+        artifact = self.create_artifact(case)
+        review = ReviewRecord.objects.create(
+            case=case,
+            report_artifact=artifact,
+            reviewer_name="Reviewer One",
+            decision=ReviewRecord.Decision.APPROVED,
+            comments="Looks good.",
+        )
+
+        self.assertEqual(review.case_id, case.id)
+        self.assertEqual(review.report_artifact_id, artifact.id)
+        self.assertEqual(review.decision, ReviewRecord.Decision.APPROVED)
+        self.assertEqual(review.reviewer_name, "Reviewer One")
+        self.assertIsNotNone(review.created_at)
+
+    def test_review_artifact_must_belong_to_same_case(self):
+        case_a = self.create_case(report_number="RR-A")
+        case_b = self.create_case(report_number="RR-B")
+        artifact_b = self.create_artifact(case_b, name="b.md")
+
+        review = ReviewRecord(case=case_a, report_artifact=artifact_b, reviewer_name="R", decision=ReviewRecord.Decision.PENDING)
+        with self.assertRaises(ValidationError):
+            review.full_clean()
+
+    def test_reviews_are_isolated_by_case(self):
+        case_a = self.create_case(report_number="RR-ISO-A")
+        case_b = self.create_case(report_number="RR-ISO-B")
+        art_a = self.create_artifact(case_a, name="a.md")
+        art_b = self.create_artifact(case_b, name="b.md")
+        r_a = ReviewRecord.objects.create(case=case_a, report_artifact=art_a, reviewer_name="RA", decision=ReviewRecord.Decision.APPROVED)
+        r_b = ReviewRecord.objects.create(case=case_b, report_artifact=art_b, reviewer_name="RB", decision=ReviewRecord.Decision.REJECTED)
+
+        self.assertEqual(list(ReviewRecord.objects.filter(case=case_a)), [r_a])
+        self.assertNotIn(r_b, case_a.review_records.all())
+
+    def test_reviews_deleted_with_case(self):
+        case = self.create_case(report_number="RR-DEL")
+        artifact = self.create_artifact(case)
+        ReviewRecord.objects.create(case=case, report_artifact=artifact, reviewer_name="R", decision=ReviewRecord.Decision.PENDING)
+        self.assertEqual(ReviewRecord.objects.count(), 1)
+        case.delete()
+        self.assertEqual(ReviewRecord.objects.count(), 0)
