@@ -320,3 +320,53 @@ class CaseCorrection(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.field_key}"
+
+
+class ReusableRule(models.Model):
+    """Approved reusable instruction scoped globally or to a specific policy line/type."""
+
+    class Scope(models.TextChoices):
+        GLOBAL = "global", "Global"
+        POLICY_TYPE = "policy_type", "Policy Type"
+
+    name = models.CharField(max_length=255)
+    rule_text = models.TextField()
+    scope = models.CharField(
+        max_length=20,
+        choices=Scope.choices,
+        default=Scope.GLOBAL,
+    )
+    policy_line = models.CharField(max_length=100, blank=True, default="")
+    policy_type = models.CharField(max_length=100, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    approved_by_name = models.CharField(max_length=255, blank=True, default="")
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_reusable_rules",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["scope", "policy_line", "policy_type", "name"]
+        verbose_name = "Reusable Rule"
+        verbose_name_plural = "Reusable Rules"
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        if self.scope == self.Scope.GLOBAL and (self.policy_line or self.policy_type):
+            errors["__all__"] = "Global rules must not specify a policy line or policy type."
+
+        if self.scope == self.Scope.POLICY_TYPE and not (self.policy_line or self.policy_type):
+            errors["__all__"] = "Policy-specific rules must specify a policy line or policy type."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"[{self.scope}] {self.name}"

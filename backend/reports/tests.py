@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReviewRecord, SurveyNote
+from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReusableRule, ReviewRecord, SurveyNote
 
 
 class SurveyNoteModelTests(TestCase):
@@ -461,3 +461,73 @@ class CaseCorrectionModelTests(TestCase):
         self.assertEqual(CaseCorrection.objects.count(), 1)
         case.delete()
         self.assertEqual(CaseCorrection.objects.count(), 0)
+
+
+class ReusableRuleModelTests(TestCase):
+    def test_create_global_rule(self):
+        rule = ReusableRule.objects.create(
+            name="Always cite the policy schedule",
+            rule_text="Every loss amount must cite the policy schedule page.",
+            scope=ReusableRule.Scope.GLOBAL,
+            approved_by_name="Chief Surveyor",
+        )
+
+        self.assertEqual(rule.scope, ReusableRule.Scope.GLOBAL)
+        self.assertEqual(rule.policy_line, "")
+        self.assertEqual(rule.policy_type, "")
+        self.assertTrue(rule.is_active)
+        self.assertEqual(rule.approved_by_name, "Chief Surveyor")
+        self.assertIsNotNone(rule.created_at)
+
+    def test_create_policy_specific_rule(self):
+        rule = ReusableRule.objects.create(
+            name="Property stock valuation",
+            rule_text="State valuation method for stock losses.",
+            scope=ReusableRule.Scope.POLICY_TYPE,
+            policy_line="Property",
+            policy_type="Stock",
+        )
+
+        self.assertEqual(rule.scope, ReusableRule.Scope.POLICY_TYPE)
+        self.assertEqual(rule.policy_line, "Property")
+        self.assertEqual(rule.policy_type, "Stock")
+
+    def test_global_rule_cannot_have_policy_scope(self):
+        rule = ReusableRule(
+            name="Bad global rule",
+            rule_text="Text",
+            scope=ReusableRule.Scope.GLOBAL,
+            policy_line="Property",
+        )
+        with self.assertRaises(ValidationError):
+            rule.full_clean()
+
+    def test_policy_rule_requires_policy_line_or_type(self):
+        rule = ReusableRule(
+            name="Bad policy rule",
+            rule_text="Text",
+            scope=ReusableRule.Scope.POLICY_TYPE,
+        )
+        with self.assertRaises(ValidationError):
+            rule.full_clean()
+
+    def test_rules_can_be_scoped_and_filtered(self):
+        global_rule = ReusableRule.objects.create(name="G", rule_text="G text", scope=ReusableRule.Scope.GLOBAL)
+        prop_rule = ReusableRule.objects.create(
+            name="P", rule_text="P text", scope=ReusableRule.Scope.POLICY_TYPE,
+            policy_line="Property", policy_type="Stock",
+        )
+        marine_rule = ReusableRule.objects.create(
+            name="M", rule_text="M text", scope=ReusableRule.Scope.POLICY_TYPE,
+            policy_line="Marine", policy_type="Open Marine",
+        )
+
+        self.assertEqual(
+            list(ReusableRule.objects.filter(scope=ReusableRule.Scope.GLOBAL)),
+            [global_rule],
+        )
+        self.assertEqual(
+            list(ReusableRule.objects.filter(policy_line="Property")),
+            [prop_rule],
+        )
+        self.assertNotIn(marine_rule, ReusableRule.objects.filter(policy_line="Property"))
