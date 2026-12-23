@@ -169,12 +169,11 @@ class ExtractedFact(models.Model):
         verbose_name = "Extracted Fact"
         verbose_name_plural = "Extracted Facts"
         constraints = [
+            # SET_NULL on source deletes can temporarily leave both sources null,
+            # so the DB enforces at most one source; clean() enforces exactly one.
             models.CheckConstraint(
-                condition=(
-                    models.Q(source_document__isnull=False, source_note__isnull=True)
-                    | models.Q(source_document__isnull=True, source_note__isnull=False)
-                ),
-                name="extracted_fact_has_one_primary_source",
+                condition=~models.Q(source_document__isnull=False, source_note__isnull=False),
+                name="extracted_fact_has_at_most_one_primary_source",
             )
         ]
 
@@ -370,3 +369,57 @@ class ReusableRule(models.Model):
 
     def __str__(self):
         return f"[{self.scope}] {self.name}"
+
+
+class ValidationIssue(models.Model):
+    """Missing, inconsistent or questionable information on a case needing attention."""
+
+    class Severity(models.TextChoices):
+        INFO = "info", "Info"
+        WARNING = "warning", "Warning"
+        ERROR = "error", "Error"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RESOLVED = "resolved", "Resolved"
+        IGNORED = "ignored", "Ignored"
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="validation_issues",
+    )
+    field_key = models.CharField(max_length=100, blank=True, default="")
+    severity = models.CharField(
+        max_length=20,
+        choices=Severity.choices,
+        default=Severity.WARNING,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.OPEN,
+    )
+    message = models.TextField()
+    related_fact = models.ForeignKey(
+        ExtractedFact,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="validation_issues",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["case", "status", "-created_at", "-id"]
+        verbose_name = "Validation Issue"
+        verbose_name_plural = "Validation Issues"
+
+    def clean(self):
+        super().clean()
+        if self.related_fact_id and self.case_id and self.related_fact.case_id != self.case_id:
+            raise ValidationError({"related_fact": "Related fact must belong to the same case."})
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.severity}: {self.message[:60]}"

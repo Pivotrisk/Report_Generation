@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReusableRule, ReviewRecord, SurveyNote
+from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReusableRule, ReviewRecord, SurveyNote, ValidationIssue
 
 
 class SurveyNoteModelTests(TestCase):
@@ -531,3 +531,81 @@ class ReusableRuleModelTests(TestCase):
             [prop_rule],
         )
         self.assertNotIn(marine_rule, ReusableRule.objects.filter(policy_line="Property"))
+
+
+class ValidationIssueModelTests(TestCase):
+    def create_case(self, report_number="VI-001", insured="Insured A"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured=insured,
+            survey_date=date(2026, 12, 1),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by="Udaya Raj Adhikari",
+        )
+
+    def create_fact(self, case):
+        note = SurveyNote.objects.create(case=case, note="Loss: 100000", author_name="Surveyor")
+        return ExtractedFact.objects.create(
+            case=case,
+            source_note=note,
+            field_key="loss_amount",
+            value="100000",
+            evidence_text="Loss: 100000",
+        )
+
+    def test_create_validation_issue(self):
+        case = self.create_case()
+        issue = ValidationIssue.objects.create(
+            case=case,
+            field_key="loss_amount",
+            severity=ValidationIssue.Severity.ERROR,
+            status=ValidationIssue.Status.OPEN,
+            message="Loss amount conflicts with the invoice.",
+        )
+
+        self.assertEqual(issue.case_id, case.id)
+        self.assertEqual(issue.field_key, "loss_amount")
+        self.assertEqual(issue.severity, ValidationIssue.Severity.ERROR)
+        self.assertEqual(issue.status, ValidationIssue.Status.OPEN)
+        self.assertIsNone(issue.related_fact)
+        self.assertIsNotNone(issue.created_at)
+
+    def test_validation_issue_can_link_to_related_fact(self):
+        case = self.create_case(report_number="VI-002")
+        fact = self.create_fact(case)
+        issue = ValidationIssue.objects.create(
+            case=case,
+            field_key="loss_amount",
+            severity=ValidationIssue.Severity.WARNING,
+            message="Verify the loss amount.",
+            related_fact=fact,
+        )
+        self.assertEqual(issue.related_fact_id, fact.id)
+
+    def test_related_fact_must_belong_to_same_case(self):
+        case_a = self.create_case(report_number="VI-A")
+        case_b = self.create_case(report_number="VI-B")
+        fact_b = self.create_fact(case_b)
+
+        issue = ValidationIssue(case=case_a, message="Cross-case fact", related_fact=fact_b)
+        with self.assertRaises(ValidationError):
+            issue.full_clean()
+
+    def test_issues_are_isolated_by_case(self):
+        case_a = self.create_case(report_number="VI-ISO-A")
+        case_b = self.create_case(report_number="VI-ISO-B")
+        a = ValidationIssue.objects.create(case=case_a, severity=ValidationIssue.Severity.INFO, message="A info")
+        b = ValidationIssue.objects.create(case=case_b, severity=ValidationIssue.Severity.ERROR, message="B error")
+
+        self.assertEqual(list(ValidationIssue.objects.filter(case=case_a)), [a])
+        self.assertNotIn(b, case_a.validation_issues.all())
+
+    def test_issues_deleted_with_case(self):
+        case = self.create_case(report_number="VI-DEL")
+        ValidationIssue.objects.create(case=case, message="To be deleted")
+        self.assertEqual(ValidationIssue.objects.count(), 1)
+        case.delete()
+        self.assertEqual(ValidationIssue.objects.count(), 0)
