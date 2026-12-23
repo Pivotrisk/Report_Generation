@@ -288,3 +288,35 @@ class ReviewRecord(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.decision} by {self.reviewer_name}"
+
+
+class CaseCorrection(models.Model):
+    """Correction made to a case value, preserving original and corrected values."""
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="corrections",
+    )
+    field_key = models.CharField(max_length=100)
+    original_value = models.TextField(blank=True, default="")
+    corrected_value = models.TextField()
+    reason = models.TextField()
+    corrected_by_name = models.CharField(max_length=255)
+    corrected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="case_corrections",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Case Correction"
+        verbose_name_plural = "Case Corrections"
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.field_key}"

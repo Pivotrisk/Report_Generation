@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, CaseDocument, ExtractedFact, ReportArtifact, ReviewRecord, SurveyNote
+from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReviewRecord, SurveyNote
 
 
 class SurveyNoteModelTests(TestCase):
@@ -387,3 +387,77 @@ class ReviewRecordModelTests(TestCase):
         self.assertEqual(ReviewRecord.objects.count(), 1)
         case.delete()
         self.assertEqual(ReviewRecord.objects.count(), 0)
+
+
+class CaseCorrectionModelTests(TestCase):
+    def create_case(self, report_number="CC-001", insured="Insured A"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured=insured,
+            survey_date=date(2026, 12, 1),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by="Udaya Raj Adhikari",
+        )
+
+    def test_create_case_correction(self):
+        case = self.create_case()
+        correction = CaseCorrection.objects.create(
+            case=case,
+            field_key="loss_amount",
+            original_value="100000",
+            corrected_value="125000",
+            reason="Corrected after reviewing the invoice.",
+            corrected_by_name="Reviewer One",
+        )
+
+        self.assertEqual(correction.case_id, case.id)
+        self.assertEqual(correction.field_key, "loss_amount")
+        self.assertEqual(correction.original_value, "100000")
+        self.assertEqual(correction.corrected_value, "125000")
+        self.assertEqual(correction.reason, "Corrected after reviewing the invoice.")
+        self.assertEqual(correction.corrected_by_name, "Reviewer One")
+        self.assertIsNone(correction.corrected_by)
+        self.assertIsNotNone(correction.created_at)
+
+    def test_correction_can_record_authenticated_user(self):
+        user = get_user_model().objects.create_user(username="corrector", password="testpass123")
+        case = self.create_case(report_number="CC-002")
+
+        correction = CaseCorrection.objects.create(
+            case=case,
+            field_key="damage_description",
+            original_value="Minor damage",
+            corrected_value="Major water damage",
+            reason="Photo evidence shows extensive damage.",
+            corrected_by_name="Corrector",
+            corrected_by=user,
+        )
+        self.assertEqual(correction.corrected_by, user)
+
+    def test_corrections_are_isolated_by_case(self):
+        case_a = self.create_case(report_number="CC-A")
+        case_b = self.create_case(report_number="CC-B")
+        c_a = CaseCorrection.objects.create(
+            case=case_a, field_key="x", original_value="a", corrected_value="b",
+            reason="Case A reason", corrected_by_name="A",
+        )
+        c_b = CaseCorrection.objects.create(
+            case=case_b, field_key="x", original_value="c", corrected_value="d",
+            reason="Case B reason", corrected_by_name="B",
+        )
+
+        self.assertEqual(list(CaseCorrection.objects.filter(case=case_a)), [c_a])
+        self.assertNotIn(c_b, case_a.corrections.all())
+
+    def test_corrections_deleted_with_case(self):
+        case = self.create_case(report_number="CC-DEL")
+        CaseCorrection.objects.create(
+            case=case, field_key="x", original_value="a", corrected_value="b",
+            reason="Reason", corrected_by_name="A",
+        )
+        self.assertEqual(CaseCorrection.objects.count(), 1)
+        case.delete()
+        self.assertEqual(CaseCorrection.objects.count(), 0)
