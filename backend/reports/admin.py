@@ -1,6 +1,16 @@
 from django.contrib import admin
 
-from .models import Case, CaseDocument, SurveyNote
+from .models import (
+    Case,
+    CaseCorrection,
+    CaseDocument,
+    ExtractedFact,
+    ReportArtifact,
+    ReusableRule,
+    ReviewRecord,
+    SurveyNote,
+    ValidationIssue,
+)
 
 
 @admin.register(Case)
@@ -59,6 +69,7 @@ class CaseDocumentAdmin(admin.ModelAdmin):
     search_fields = ("original_filename", "case__survey_report_number", "case__name_of_insured")
     readonly_fields = ("uploaded_at",)
 
+
 @admin.register(SurveyNote)
 class SurveyNoteAdmin(admin.ModelAdmin):
     list_display = ("id", "case", "author_name", "created_at")
@@ -66,6 +77,134 @@ class SurveyNoteAdmin(admin.ModelAdmin):
     search_fields = (
         "author_name",
         "note",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ExtractedFact)
+class ExtractedFactAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "case",
+        "field_key",
+        "label",
+        "source_document",
+        "source_note",
+        "page_number",
+        "confidence",
+        "created_at",
+    )
+    list_filter = ("created_at", "page_number")
+    search_fields = (
+        "field_key",
+        "label",
+        "value",
+        "evidence_text",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ReportArtifact)
+class ReportArtifactAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "case",
+        "format",
+        "version",
+        "file_name",
+        "file_size",
+        "generated_by",
+        "created_at",
+    )
+    list_filter = ("format", "version", "created_at")
+    search_fields = (
+        "file_name",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ReviewRecord)
+class ReviewRecordAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "case",
+        "report_artifact",
+        "reviewer_name",
+        "reviewed_by",
+        "decision",
+        "created_at",
+    )
+    list_filter = ("decision", "created_at")
+    search_fields = (
+        "reviewer_name",
+        "comments",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(CaseCorrection)
+class CaseCorrectionAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "case",
+        "field_key",
+        "corrected_by_name",
+        "corrected_by",
+        "created_at",
+    )
+    list_filter = ("created_at",)
+    search_fields = (
+        "field_key",
+        "original_value",
+        "corrected_value",
+        "reason",
+        "corrected_by_name",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ReusableRule)
+class ReusableRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "name",
+        "scope",
+        "policy_line",
+        "policy_type",
+        "is_active",
+        "approved_by_name",
+        "created_at",
+    )
+    list_filter = ("scope", "is_active", "policy_line", "created_at")
+    search_fields = ("name", "rule_text", "policy_line", "policy_type", "approved_by_name")
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ValidationIssue)
+class ValidationIssueAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "case",
+        "field_key",
+        "severity",
+        "status",
+        "related_fact",
+        "created_at",
+    )
+    list_filter = ("severity", "status", "created_at")
+    search_fields = (
+        "field_key",
+        "message",
         "case__survey_report_number",
         "case__name_of_insured",
     )
