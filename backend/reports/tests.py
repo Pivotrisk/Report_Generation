@@ -1,9 +1,12 @@
 from datetime import date
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, SurveyNote
+from .models import Case, CaseDocument, ExtractedFact, SurveyNote
 
 
 class SurveyNoteModelTests(TestCase):
@@ -81,3 +84,153 @@ class SurveyNoteModelTests(TestCase):
 
         self.assertEqual(case.survey_notes.count(), 1)
         self.assertEqual(case.survey_notes.first(), note)
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+
+class ExtractedFactModelTests(TestCase):
+    def create_case(self, report_number="EF-001", insured="Insured A"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured=insured,
+            survey_date=date(2026, 12, 1),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by="Udaya Raj Adhikari",
+        )
+
+    def create_document(self, case, name="doc.pdf"):
+        return CaseDocument.objects.create(
+            case=case,
+            file=SimpleUploadedFile(name, b"%PDF-1.4 test", content_type="application/pdf"),
+            file_type=CaseDocument.FileType.DOCUMENT,
+            original_filename=name,
+            content_type="application/pdf",
+            file_size=13,
+        )
+
+    def create_note(self, case, text="Site note"):
+        return SurveyNote.objects.create(case=case, note=text, author_name="Surveyor")
+
+    def test_create_fact_from_document_source(self):
+        case = self.create_case()
+        doc = self.create_document(case)
+        fact = ExtractedFact(
+            case=case,
+            source_document=doc,
+            field_key="insured_name",
+            label="Insured Name",
+            value="ABC Pvt. Ltd.",
+            evidence_text="Name of Insured: ABC Pvt. Ltd.",
+            page_number=1,
+            confidence=Decimal("0.950"),
+        )
+        fact.full_clean()
+        fact.save()
+
+        self.assertEqual(fact.case_id, case.id)
+        self.assertEqual(fact.source_document_id, doc.id)
+        self.assertIsNone(fact.source_note_id)
+        self.assertEqual(fact.value, "ABC Pvt. Ltd.")
+        self.assertEqual(fact.page_number, 1)
+        self.assertEqual(fact.confidence, Decimal("0.950"))
+
+    def test_create_fact_from_note_source(self):
+        case = self.create_case(report_number="EF-002")
+        note = self.create_note(case)
+        fact = ExtractedFact(
+            case=case,
+            source_note=note,
+            field_key="damage_observation",
+            label="Damage Observation",
+            value="Water damage observed in storage area.",
+            evidence_text="Observed water damage in the storage area.",
+        )
+        fact.full_clean()
+        fact.save()
+
+        self.assertEqual(fact.source_note_id, note.id)
+        self.assertIsNone(fact.source_document_id)
+
+    def test_fact_requires_exactly_one_source(self):
+        case = self.create_case(report_number="EF-003")
+        doc = self.create_document(case)
+        note = self.create_note(case)
+
+        with_both = ExtractedFact(
+            case=case,
+            source_document=doc,
+            source_note=note,
+            field_key="x",
+            value="y",
+        )
+        with self.assertRaises(ValidationError):
+            with_both.full_clean()
+
+        with_none = ExtractedFact(case=case, field_key="x", value="y")
+        with self.assertRaises(ValidationError):
+            with_none.full_clean()
+
+    def test_db_constraint_rejects_both_sources(self):
+        case = self.create_case(report_number="EF-004")
+        doc = self.create_document(case)
+        note = self.create_note(case)
+
+        with self.assertRaises(IntegrityError):
+            ExtractedFact.objects.create(
+                case=case,
+                source_document=doc,
+                source_note=note,
+                field_key="x",
+                value="y",
+            )
+
+    def test_source_must_belong_to_same_case(self):
+        case_a = self.create_case(report_number="EF-A")
+        case_b = self.create_case(report_number="EF-B")
+        doc_b = self.create_document(case_b, name="b.pdf")
+        note_b = self.create_note(case_b, text="note b")
+
+        fact_doc = ExtractedFact(case=case_a, source_document=doc_b, field_key="k", value="v")
+        with self.assertRaises(ValidationError):
+            fact_doc.full_clean()
+
+        fact_note = ExtractedFact(case=case_a, source_note=note_b, field_key="k", value="v")
+        with self.assertRaises(ValidationError):
+            fact_note.full_clean()
+
+    def test_confidence_must_be_between_zero_and_one(self):
+        case = self.create_case(report_number="EF-005")
+        doc = self.create_document(case)
+
+        fact = ExtractedFact(
+            case=case,
+            source_document=doc,
+            field_key="k",
+            value="v",
+            confidence=Decimal("1.500"),
+        )
+        with self.assertRaises(ValidationError):
+            fact.full_clean()
+
+    def test_facts_are_isolated_by_case(self):
+        case_a = self.create_case(report_number="EF-ISO-A")
+        case_b = self.create_case(report_number="EF-ISO-B")
+        doc_a = self.create_document(case_a, name="a.pdf")
+        doc_b = self.create_document(case_b, name="b.pdf")
+
+        fact_a = ExtractedFact.objects.create(case=case_a, source_document=doc_a, field_key="name", value="A")
+        fact_b = ExtractedFact.objects.create(case=case_b, source_document=doc_b, field_key="name", value="B")
+
+        self.assertEqual(list(ExtractedFact.objects.filter(case=case_a)), [fact_a])
+        self.assertEqual(list(ExtractedFact.objects.filter(case=case_b)), [fact_b])
+        self.assertNotIn(fact_b, case_a.extracted_facts.all())
+
+    def test_facts_deleted_with_case(self):
+        case = self.create_case(report_number="EF-DEL")
+        doc = self.create_document(case)
+        ExtractedFact.objects.create(case=case, source_document=doc, field_key="k", value="v")
+        self.assertEqual(ExtractedFact.objects.count(), 1)
+        case.delete()
+        self.assertEqual(ExtractedFact.objects.count(), 0)

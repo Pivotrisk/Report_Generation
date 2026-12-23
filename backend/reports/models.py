@@ -2,6 +2,7 @@ import os
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import get_valid_filename
 
@@ -117,3 +118,79 @@ class SurveyNote(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - note by {self.author_name}"
+
+
+class ExtractedFact(models.Model):
+    """Structured fact extracted from a case document or survey note, with inline evidence."""
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="extracted_facts",
+    )
+    source_document = models.ForeignKey(
+        CaseDocument,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="extracted_facts",
+    )
+    source_note = models.ForeignKey(
+        SurveyNote,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="extracted_facts",
+    )
+    field_key = models.CharField(max_length=100)
+    label = models.CharField(max_length=255, blank=True, default="")
+    value = models.TextField()
+    evidence_text = models.TextField(blank=True, default="")
+    page_number = models.PositiveIntegerField(null=True, blank=True)
+    confidence = models.DecimalField(
+        max_digits=4,
+        decimal_places=3,
+        null=True,
+        blank=True,
+        help_text="Confidence score between 0 and 1.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["case", "field_key", "id"]
+        verbose_name = "Extracted Fact"
+        verbose_name_plural = "Extracted Facts"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(source_document__isnull=False, source_note__isnull=True)
+                    | models.Q(source_document__isnull=True, source_note__isnull=False)
+                ),
+                name="extracted_fact_has_one_primary_source",
+            )
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        has_document = self.source_document_id is not None
+        has_note = self.source_note_id is not None
+        if has_document == has_note:
+            errors["__all__"] = "Exactly one primary source must be set: source_document or source_note."
+
+        if self.source_document_id and self.case_id and self.source_document.case_id != self.case_id:
+            errors["source_document"] = "Source document must belong to the same case."
+
+        if self.source_note_id and self.case_id and self.source_note.case_id != self.case_id:
+            errors["source_note"] = "Source note must belong to the same case."
+
+        if self.confidence is not None and not (0 <= self.confidence <= 1):
+            errors["confidence"] = "Confidence must be between 0 and 1."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.field_key}"

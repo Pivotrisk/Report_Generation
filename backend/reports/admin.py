@@ -58,3 +58,15 @@ class CaseDocumentAdmin(admin.ModelAdmin):
     list_filter = ("file_type", "uploaded_at")
     search_fields = ("original_filename", "case__survey_report_number", "case__name_of_insured")
     readonly_fields = ("uploaded_at",)
+
+@admin.register(SurveyNote)
+class SurveyNoteAdmin(admin.ModelAdmin):
+    list_display = ("id", "case", "author_name", "created_at")
+    list_filter = ("created_at",)
+    search_fields = (
+        "author_name",
+        "note",
+        "case__survey_report_number",
+        "case__name_of_insured",
+    )
+    readonly_fields = ("created_at", "updated_at")
