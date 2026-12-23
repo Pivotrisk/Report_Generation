@@ -63,6 +63,13 @@ def case_document_upload_to(instance, filename):
     return f"cases/{instance.case_id}/{instance.file_type}/{unique_name}"
 
 
+def case_report_artifact_upload_to(instance, filename):
+    """Store generated report artifacts in a case-specific directory."""
+    safe_name = get_valid_filename(os.path.basename(filename))
+    unique_name = f"{uuid.uuid4().hex}_{safe_name}"
+    return f"cases/{instance.case_id}/reports/{unique_name}"
+
+
 class CaseDocument(models.Model):
     """A file attached to a survey case (PDF document or damage photo)."""
 
@@ -194,3 +201,40 @@ class ExtractedFact(models.Model):
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.field_key}"
+
+
+class ReportArtifact(models.Model):
+    """Generated report output file for a case."""
+
+    class Format(models.TextChoices):
+        DOCX = "docx", "Word (DOCX)"
+        MARKDOWN = "markdown", "Markdown"
+
+    case = models.ForeignKey(
+        Case,
+        on_delete=models.CASCADE,
+        related_name="report_artifacts",
+    )
+    file = models.FileField(upload_to=case_report_artifact_upload_to)
+    format = models.CharField(max_length=20, choices=Format.choices)
+    version = models.PositiveIntegerField(default=1)
+    file_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100, blank=True, default="")
+    file_size = models.PositiveBigIntegerField(null=True, blank=True)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="generated_report_artifacts",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["case", "-version", "-created_at"]
+        verbose_name = "Report Artifact"
+        verbose_name_plural = "Report Artifacts"
+
+    def __str__(self):
+        return f"{self.case.survey_report_number} - {self.format} v{self.version}"

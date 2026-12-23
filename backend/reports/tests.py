@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 
-from .models import Case, CaseDocument, ExtractedFact, SurveyNote
+from .models import Case, CaseDocument, ExtractedFact, ReportArtifact, SurveyNote
 
 
 class SurveyNoteModelTests(TestCase):
@@ -234,3 +234,88 @@ class ExtractedFactModelTests(TestCase):
         self.assertEqual(ExtractedFact.objects.count(), 1)
         case.delete()
         self.assertEqual(ExtractedFact.objects.count(), 0)
+
+
+class ReportArtifactModelTests(TestCase):
+    def create_case(self, report_number="RA-001", insured="Insured A"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured=insured,
+            survey_date=date(2026, 12, 1),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by="Udaya Raj Adhikari",
+        )
+
+    def test_create_report_artifact(self):
+        case = self.create_case()
+        artifact = ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("report.docx", b"docx-content", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            format=ReportArtifact.Format.DOCX,
+            version=1,
+            file_name="report.docx",
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            file_size=12,
+        )
+
+        self.assertEqual(artifact.case_id, case.id)
+        self.assertEqual(artifact.format, ReportArtifact.Format.DOCX)
+        self.assertEqual(artifact.version, 1)
+        self.assertEqual(artifact.file_name, "report.docx")
+        self.assertIsNotNone(artifact.created_at)
+        self.assertTrue(artifact.file.name.startswith(f"cases/{case.id}/reports/"))
+
+    def test_artifacts_are_isolated_by_case(self):
+        case_a = self.create_case(report_number="RA-A")
+        case_b = self.create_case(report_number="RA-B")
+        a = ReportArtifact.objects.create(
+            case=case_a,
+            file=SimpleUploadedFile("a.md", b"# A", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="a.md",
+        )
+        b = ReportArtifact.objects.create(
+            case=case_b,
+            file=SimpleUploadedFile("b.md", b"# B", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="b.md",
+        )
+
+        self.assertEqual(list(ReportArtifact.objects.filter(case=case_a)), [a])
+        self.assertNotIn(b, case_a.report_artifacts.all())
+
+    def test_artifacts_deleted_with_case(self):
+        case = self.create_case(report_number="RA-DEL")
+        ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r.md", b"hi", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="r.md",
+        )
+        self.assertEqual(ReportArtifact.objects.count(), 1)
+        case.delete()
+        self.assertEqual(ReportArtifact.objects.count(), 0)
+
+    def test_can_store_multiple_versions_and_formats(self):
+        case = self.create_case(report_number="RA-VER")
+        ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r1.md", b"v1", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="r1.md",
+        )
+        ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r2.docx", b"v2", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            format=ReportArtifact.Format.DOCX,
+            version=2,
+            file_name="r2.docx",
+        )
+        self.assertEqual(case.report_artifacts.count(), 2)
