@@ -115,12 +115,13 @@ class ReportArtifactAdmin(admin.ModelAdmin):
         "case",
         "format",
         "version",
+        "is_current",
         "file_name",
         "file_size",
         "generated_by",
         "created_at",
     )
-    list_filter = ("format", "version", "created_at")
+    list_filter = ("format", "is_current", "version", "created_at")
     search_fields = (
         "file_name",
         "case__survey_report_number",
@@ -156,6 +157,8 @@ class CaseCorrectionAdmin(admin.ModelAdmin):
         "id",
         "case",
         "field_key",
+        "extracted_fact",
+        "review_record",
         "corrected_by_name",
         "corrected_by",
         "created_at",
@@ -178,6 +181,8 @@ class ReusableRuleAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "name",
+        "rule_type",
+        "version",
         "scope",
         "policy_line",
         "policy_type",
@@ -185,8 +190,8 @@ class ReusableRuleAdmin(admin.ModelAdmin):
         "approved_by_name",
         "created_at",
     )
-    list_filter = ("scope", "is_active", "policy_line", "created_at")
-    search_fields = ("name", "rule_text", "policy_line", "policy_type", "approved_by_name")
+    list_filter = ("rule_type", "version", "scope", "is_active", "policy_line", "created_at")
+    search_fields = ("name", "policy_line", "policy_type", "approved_by_name")
     readonly_fields = ("created_at", "updated_at")
 
 
@@ -199,12 +204,15 @@ class ValidationIssueAdmin(admin.ModelAdmin):
         "severity",
         "status",
         "related_fact",
+        "resolved_by",
+        "resolved_at",
         "created_at",
     )
     list_filter = ("severity", "status", "created_at")
     search_fields = (
         "field_key",
         "message",
+        "resolution_note",
         "case__survey_report_number",
         "case__name_of_insured",
     )

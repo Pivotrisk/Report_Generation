@@ -3,7 +3,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils.text import get_valid_filename
 
 
@@ -227,6 +227,7 @@ class ReportArtifact(models.Model):
         blank=True,
         related_name="generated_report_artifacts",
     )
+    is_current = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -234,6 +235,23 @@ class ReportArtifact(models.Model):
         ordering = ["case", "-version", "-created_at"]
         verbose_name = "Report Artifact"
         verbose_name_plural = "Report Artifacts"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["case", "format"],
+                condition=models.Q(is_current=True),
+                name="unique_current_report_artifact_per_case_format",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            if self.is_current and self.case_id and self.format:
+                ReportArtifact.objects.filter(
+                    case_id=self.case_id,
+                    format=self.format,
+                    is_current=True,
+                ).exclude(pk=self.pk).update(is_current=False)
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.format} v{self.version}"
@@ -297,6 +315,20 @@ class CaseCorrection(models.Model):
         on_delete=models.CASCADE,
         related_name="corrections",
     )
+    extracted_fact = models.ForeignKey(
+        ExtractedFact,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrections",
+    )
+    review_record = models.ForeignKey(
+        ReviewRecord,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrections",
+    )
     field_key = models.CharField(max_length=100)
     original_value = models.TextField(blank=True, default="")
     corrected_value = models.TextField()
@@ -317,19 +349,42 @@ class CaseCorrection(models.Model):
         verbose_name = "Case Correction"
         verbose_name_plural = "Case Corrections"
 
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.extracted_fact_id and self.case_id and self.extracted_fact.case_id != self.case_id:
+            errors["extracted_fact"] = "Extracted fact must belong to the same case."
+        if self.review_record_id and self.case_id and self.review_record.case_id != self.case_id:
+            errors["review_record"] = "Review record must belong to the same case."
+        if errors:
+            raise ValidationError(errors)
+
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.field_key}"
 
 
 class ReusableRule(models.Model):
-    """Approved reusable instruction scoped globally or to a specific policy line/type."""
+    """Approved reusable rule scoped globally or to a specific policy line/type."""
 
     class Scope(models.TextChoices):
         GLOBAL = "global", "Global"
         POLICY_TYPE = "policy_type", "Policy Type"
 
+    class RuleType(models.TextChoices):
+        INSTRUCTION = "instruction", "Instruction"
+        EXTRACTION = "extraction", "Extraction"
+        VALIDATION = "validation", "Validation"
+        FORMATTING = "formatting", "Formatting"
+        CORRECTION = "correction", "Correction"
+
     name = models.CharField(max_length=255)
-    rule_text = models.TextField()
+    rule_definition = models.JSONField(default=dict)
+    rule_type = models.CharField(
+        max_length=30,
+        choices=RuleType.choices,
+        default=RuleType.INSTRUCTION,
+    )
+    version = models.PositiveIntegerField(default=1)
     scope = models.CharField(
         max_length=20,
         choices=Scope.choices,
@@ -350,13 +405,22 @@ class ReusableRule(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["scope", "policy_line", "policy_type", "name"]
+        ordering = ["scope", "policy_line", "policy_type", "name", "-version"]
         verbose_name = "Reusable Rule"
         verbose_name_plural = "Reusable Rules"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["name", "version"],
+                name="unique_reusable_rule_name_version",
+            )
+        ]
 
     def clean(self):
         super().clean()
         errors = {}
+
+        if not isinstance(self.rule_definition, dict):
+            errors["rule_definition"] = "Rule definition must be a structured JSON object."
 
         if self.scope == self.Scope.GLOBAL and (self.policy_line or self.policy_type):
             errors["__all__"] = "Global rules must not specify a policy line or policy type."
@@ -368,7 +432,7 @@ class ReusableRule(models.Model):
             raise ValidationError(errors)
 
     def __str__(self):
-        return f"[{self.scope}] {self.name}"
+        return f"[{self.scope}] {self.name} v{self.version}"
 
 
 class ValidationIssue(models.Model):
@@ -408,6 +472,15 @@ class ValidationIssue(models.Model):
         blank=True,
         related_name="validation_issues",
     )
+    resolution_note = models.TextField(blank=True, default="")
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_validation_issues",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -418,8 +491,13 @@ class ValidationIssue(models.Model):
 
     def clean(self):
         super().clean()
+        errors = {}
         if self.related_fact_id and self.case_id and self.related_fact.case_id != self.case_id:
-            raise ValidationError({"related_fact": "Related fact must belong to the same case."})
+            errors["related_fact"] = "Related fact must belong to the same case."
+        if self.status == self.Status.OPEN and (self.resolution_note or self.resolved_by_id or self.resolved_at):
+            errors["status"] = "Open issues must not have resolution details."
+        if errors:
+            raise ValidationError(errors)
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.severity}: {self.message[:60]}"

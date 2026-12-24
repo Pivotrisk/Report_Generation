@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
+from django.utils import timezone
 
 from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReusableRule, ReviewRecord, SurveyNote, ValidationIssue
 
@@ -320,6 +321,42 @@ class ReportArtifactModelTests(TestCase):
         )
         self.assertEqual(case.report_artifacts.count(), 2)
 
+    def test_is_current_enforced_per_case_and_format(self):
+        case = self.create_case(report_number="RA-CUR")
+        v1 = ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r1.docx", b"v1", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            format=ReportArtifact.Format.DOCX,
+            version=1,
+            file_name="r1.docx",
+        )
+        self.assertTrue(v1.is_current)
+
+        md = ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r1.md", b"v1", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="r1.md",
+        )
+        self.assertTrue(md.is_current)
+
+        v2 = ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r2.docx", b"v2", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            format=ReportArtifact.Format.DOCX,
+            version=2,
+            file_name="r2.docx",
+        )
+        v1.refresh_from_db()
+        md.refresh_from_db()
+        self.assertFalse(v1.is_current)
+        self.assertTrue(md.is_current)
+        self.assertTrue(v2.is_current)
+
+        with self.assertRaises(IntegrityError):
+            ReportArtifact.objects.filter(pk=v1.pk).update(is_current=True)
+
 
 class ReviewRecordModelTests(TestCase):
     def create_case(self, report_number="RR-001", insured="Insured A"):
@@ -462,17 +499,92 @@ class CaseCorrectionModelTests(TestCase):
         case.delete()
         self.assertEqual(CaseCorrection.objects.count(), 0)
 
+    def test_correction_can_link_to_extracted_fact_and_review_record(self):
+        case = self.create_case(report_number="CC-LINK")
+        fact = ExtractedFact.objects.create(
+            case=case, field_key="loss_amount", value="100000",
+            source_note=SurveyNote.objects.create(case=case, note="Loss 100000", author_name="Surveyor"),
+        )
+        artifact = ReportArtifact.objects.create(
+            case=case,
+            file=SimpleUploadedFile("r.md", b"content", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="r.md",
+        )
+        review = ReviewRecord.objects.create(
+            case=case, report_artifact=artifact, reviewer_name="Reviewer",
+            decision=ReviewRecord.Decision.CHANGES_REQUESTED,
+        )
+        correction = CaseCorrection.objects.create(
+            case=case,
+            extracted_fact=fact,
+            review_record=review,
+            field_key="loss_amount",
+            original_value="100000",
+            corrected_value="125000",
+            reason="Invoice total was higher.",
+            corrected_by_name="Reviewer",
+        )
+
+        self.assertEqual(correction.extracted_fact_id, fact.id)
+        self.assertEqual(correction.review_record_id, review.id)
+        self.assertEqual(list(fact.corrections.all()), [correction])
+        self.assertEqual(list(review.corrections.all()), [correction])
+
+    def test_linked_fact_and_review_must_belong_to_same_case(self):
+        case_a = self.create_case(report_number="CC-LINK-A")
+        case_b = self.create_case(report_number="CC-LINK-B")
+        fact_b = ExtractedFact.objects.create(
+            case=case_b, field_key="loss_amount", value="100000",
+            source_note=SurveyNote.objects.create(case=case_b, note="Loss 100000", author_name="Surveyor"),
+        )
+        artifact_b = ReportArtifact.objects.create(
+            case=case_b,
+            file=SimpleUploadedFile("b.md", b"content", content_type="text/markdown"),
+            format=ReportArtifact.Format.MARKDOWN,
+            version=1,
+            file_name="b.md",
+        )
+        review_b = ReviewRecord.objects.create(
+            case=case_b, report_artifact=artifact_b, reviewer_name="Reviewer",
+            decision=ReviewRecord.Decision.APPROVED,
+        )
+
+        correction = CaseCorrection(
+            case=case_a,
+            extracted_fact=fact_b,
+            review_record=review_b,
+            field_key="loss_amount",
+            original_value="a",
+            corrected_value="b",
+            reason="Reason",
+            corrected_by_name="Reviewer",
+        )
+        with self.assertRaises(ValidationError) as ctx:
+            correction.full_clean()
+        self.assertIn("extracted_fact", ctx.exception.message_dict)
+        self.assertIn("review_record", ctx.exception.message_dict)
+
 
 class ReusableRuleModelTests(TestCase):
     def test_create_global_rule(self):
         rule = ReusableRule.objects.create(
             name="Always cite the policy schedule",
-            rule_text="Every loss amount must cite the policy schedule page.",
+            rule_definition={"text": "Every loss amount must cite the policy schedule page."},
+            rule_type=ReusableRule.RuleType.VALIDATION,
+            version=1,
             scope=ReusableRule.Scope.GLOBAL,
             approved_by_name="Chief Surveyor",
         )
 
         self.assertEqual(rule.scope, ReusableRule.Scope.GLOBAL)
+        self.assertEqual(rule.rule_type, ReusableRule.RuleType.VALIDATION)
+        self.assertEqual(rule.version, 1)
+        self.assertEqual(
+            rule.rule_definition,
+            {"text": "Every loss amount must cite the policy schedule page."},
+        )
         self.assertEqual(rule.policy_line, "")
         self.assertEqual(rule.policy_type, "")
         self.assertTrue(rule.is_active)
@@ -482,20 +594,28 @@ class ReusableRuleModelTests(TestCase):
     def test_create_policy_specific_rule(self):
         rule = ReusableRule.objects.create(
             name="Property stock valuation",
-            rule_text="State valuation method for stock losses.",
+            rule_definition={"text": "State valuation method for stock losses.", "required_fields": ["valuation_method"]},
+            rule_type=ReusableRule.RuleType.EXTRACTION,
             scope=ReusableRule.Scope.POLICY_TYPE,
             policy_line="Property",
             policy_type="Stock",
         )
 
         self.assertEqual(rule.scope, ReusableRule.Scope.POLICY_TYPE)
+        self.assertEqual(rule.rule_type, ReusableRule.RuleType.EXTRACTION)
+        self.assertEqual(rule.version, 1)
         self.assertEqual(rule.policy_line, "Property")
         self.assertEqual(rule.policy_type, "Stock")
+
+    def test_rule_definition_must_be_structured_object(self):
+        rule = ReusableRule(name="Bad definition", rule_definition="plain text")
+        with self.assertRaises(ValidationError):
+            rule.full_clean()
 
     def test_global_rule_cannot_have_policy_scope(self):
         rule = ReusableRule(
             name="Bad global rule",
-            rule_text="Text",
+            rule_definition={"text": "Text"},
             scope=ReusableRule.Scope.GLOBAL,
             policy_line="Property",
         )
@@ -505,20 +625,22 @@ class ReusableRuleModelTests(TestCase):
     def test_policy_rule_requires_policy_line_or_type(self):
         rule = ReusableRule(
             name="Bad policy rule",
-            rule_text="Text",
+            rule_definition={"text": "Text"},
             scope=ReusableRule.Scope.POLICY_TYPE,
         )
         with self.assertRaises(ValidationError):
             rule.full_clean()
 
     def test_rules_can_be_scoped_and_filtered(self):
-        global_rule = ReusableRule.objects.create(name="G", rule_text="G text", scope=ReusableRule.Scope.GLOBAL)
+        global_rule = ReusableRule.objects.create(
+            name="G", rule_definition={"text": "G"}, scope=ReusableRule.Scope.GLOBAL,
+        )
         prop_rule = ReusableRule.objects.create(
-            name="P", rule_text="P text", scope=ReusableRule.Scope.POLICY_TYPE,
+            name="P", rule_definition={"text": "P"}, scope=ReusableRule.Scope.POLICY_TYPE,
             policy_line="Property", policy_type="Stock",
         )
         marine_rule = ReusableRule.objects.create(
-            name="M", rule_text="M text", scope=ReusableRule.Scope.POLICY_TYPE,
+            name="M", rule_definition={"text": "M"}, scope=ReusableRule.Scope.POLICY_TYPE,
             policy_line="Marine", policy_type="Open Marine",
         )
 
@@ -531,6 +653,12 @@ class ReusableRuleModelTests(TestCase):
             [prop_rule],
         )
         self.assertNotIn(marine_rule, ReusableRule.objects.filter(policy_line="Property"))
+
+    def test_rule_name_and_version_unique(self):
+        ReusableRule.objects.create(name="Versioned", rule_definition={"text": "v1"}, version=1)
+        ReusableRule.objects.create(name="Versioned", rule_definition={"text": "v2"}, version=2)
+        with self.assertRaises(IntegrityError):
+            ReusableRule.objects.create(name="Versioned", rule_definition={"text": "dup"}, version=1)
 
 
 class ValidationIssueModelTests(TestCase):
@@ -609,3 +737,31 @@ class ValidationIssueModelTests(TestCase):
         self.assertEqual(ValidationIssue.objects.count(), 1)
         case.delete()
         self.assertEqual(ValidationIssue.objects.count(), 0)
+
+    def test_resolution_details_can_be_recorded(self):
+        user = get_user_model().objects.create_user(username="resolver", password="testpass123")
+        case = self.create_case(report_number="VI-RES")
+        issue = ValidationIssue.objects.create(
+            case=case,
+            severity=ValidationIssue.Severity.ERROR,
+            status=ValidationIssue.Status.RESOLVED,
+            message="Loss amount missing.",
+            resolution_note="Confirmed from invoice page 2.",
+            resolved_by=user,
+            resolved_at=timezone.now(),
+        )
+
+        self.assertEqual(issue.resolution_note, "Confirmed from invoice page 2.")
+        self.assertEqual(issue.resolved_by, user)
+        self.assertIsNotNone(issue.resolved_at)
+
+    def test_open_issue_cannot_have_resolution_details(self):
+        case = self.create_case(report_number="VI-OPEN")
+        issue = ValidationIssue(
+            case=case,
+            status=ValidationIssue.Status.OPEN,
+            message="Missing invoice.",
+            resolution_note="Premature resolution",
+        )
+        with self.assertRaises(ValidationError):
+            issue.full_clean()
