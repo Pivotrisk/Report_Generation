@@ -139,9 +139,10 @@ class ReviewRecordAdmin(admin.ModelAdmin):
         "reviewer_name",
         "reviewed_by",
         "decision",
+        "reviewed_at",
         "created_at",
     )
-    list_filter = ("decision", "created_at")
+    list_filter = ("decision", "reviewed_at", "created_at")
     search_fields = (
         "reviewer_name",
         "comments",

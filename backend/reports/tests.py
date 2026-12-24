@@ -178,7 +178,7 @@ class ExtractedFactModelTests(TestCase):
         doc = self.create_document(case)
         note = self.create_note(case)
 
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(ValidationError):
             ExtractedFact.objects.create(
                 case=case,
                 source_document=doc,
@@ -186,6 +186,17 @@ class ExtractedFactModelTests(TestCase):
                 field_key="x",
                 value="y",
             )
+        # bulk_create bypasses save()/full_clean(), so the DB constraint still protects data.
+        with self.assertRaises(IntegrityError):
+            ExtractedFact.objects.bulk_create([
+                ExtractedFact(
+                    case=case,
+                    source_document=doc,
+                    source_note=note,
+                    field_key="x",
+                    value="y",
+                )
+            ])
 
     def test_source_must_belong_to_same_case(self):
         case_a = self.create_case(report_number="EF-A")
@@ -193,13 +204,15 @@ class ExtractedFactModelTests(TestCase):
         doc_b = self.create_document(case_b, name="b.pdf")
         note_b = self.create_note(case_b, text="note b")
 
-        fact_doc = ExtractedFact(case=case_a, source_document=doc_b, field_key="k", value="v")
         with self.assertRaises(ValidationError):
-            fact_doc.full_clean()
+            ExtractedFact.objects.create(
+                case=case_a, source_document=doc_b, field_key="k", value="v",
+            )
 
-        fact_note = ExtractedFact(case=case_a, source_note=note_b, field_key="k", value="v")
         with self.assertRaises(ValidationError):
-            fact_note.full_clean()
+            ExtractedFact.objects.create(
+                case=case_a, source_note=note_b, field_key="k", value="v",
+            )
 
     def test_confidence_must_be_between_zero_and_one(self):
         case = self.create_case(report_number="EF-005")
@@ -396,15 +409,51 @@ class ReviewRecordModelTests(TestCase):
         self.assertEqual(review.decision, ReviewRecord.Decision.APPROVED)
         self.assertEqual(review.reviewer_name, "Reviewer One")
         self.assertIsNotNone(review.created_at)
+        self.assertIsNotNone(review.reviewed_at)
+
+    def test_reviewed_at_is_set_on_completed_decisions_and_clear_for_pending(self):
+        case = self.create_case(report_number="RR-TIME")
+        artifact = self.create_artifact(case)
+
+        pending = ReviewRecord.objects.create(
+            case=case, report_artifact=artifact, reviewer_name="R",
+            decision=ReviewRecord.Decision.PENDING,
+        )
+        self.assertIsNone(pending.reviewed_at)
+
+        completed_at = timezone.now()
+        pending.decision = ReviewRecord.Decision.CHANGES_REQUESTED
+        pending.reviewed_at = completed_at
+        pending.save()
+        pending.refresh_from_db()
+        self.assertEqual(pending.reviewed_at, completed_at)
+
+        pending.comments = "Follow up."
+        pending.save()
+        pending.refresh_from_db()
+        self.assertEqual(pending.reviewed_at, completed_at)
+
+        pending.decision = ReviewRecord.Decision.PENDING
+        pending.save()
+        pending.refresh_from_db()
+        self.assertIsNone(pending.reviewed_at)
+
+        approved = ReviewRecord.objects.create(
+            case=case, report_artifact=self.create_artifact(case, name="r2.md"),
+            reviewer_name="R", decision=ReviewRecord.Decision.APPROVED,
+        )
+        self.assertIsNotNone(approved.reviewed_at)
 
     def test_review_artifact_must_belong_to_same_case(self):
         case_a = self.create_case(report_number="RR-A")
         case_b = self.create_case(report_number="RR-B")
         artifact_b = self.create_artifact(case_b, name="b.md")
 
-        review = ReviewRecord(case=case_a, report_artifact=artifact_b, reviewer_name="R", decision=ReviewRecord.Decision.PENDING)
         with self.assertRaises(ValidationError):
-            review.full_clean()
+            ReviewRecord.objects.create(
+                case=case_a, report_artifact=artifact_b, reviewer_name="R",
+                decision=ReviewRecord.Decision.PENDING,
+            )
 
     def test_reviews_are_isolated_by_case(self):
         case_a = self.create_case(report_number="RR-ISO-A")
@@ -551,20 +600,20 @@ class CaseCorrectionModelTests(TestCase):
             decision=ReviewRecord.Decision.APPROVED,
         )
 
-        correction = CaseCorrection(
-            case=case_a,
-            extracted_fact=fact_b,
-            review_record=review_b,
-            field_key="loss_amount",
-            original_value="a",
-            corrected_value="b",
-            reason="Reason",
-            corrected_by_name="Reviewer",
-        )
         with self.assertRaises(ValidationError) as ctx:
-            correction.full_clean()
+            CaseCorrection.objects.create(
+                case=case_a,
+                extracted_fact=fact_b,
+                review_record=review_b,
+                field_key="loss_amount",
+                original_value="a",
+                corrected_value="b",
+                reason="Reason",
+                corrected_by_name="Reviewer",
+            )
         self.assertIn("extracted_fact", ctx.exception.message_dict)
         self.assertIn("review_record", ctx.exception.message_dict)
+        self.assertEqual(CaseCorrection.objects.count(), 0)
 
 
 class ReusableRuleModelTests(TestCase):
@@ -654,11 +703,42 @@ class ReusableRuleModelTests(TestCase):
         )
         self.assertNotIn(marine_rule, ReusableRule.objects.filter(policy_line="Property"))
 
-    def test_rule_name_and_version_unique(self):
-        ReusableRule.objects.create(name="Versioned", rule_definition={"text": "v1"}, version=1)
-        ReusableRule.objects.create(name="Versioned", rule_definition={"text": "v2"}, version=2)
+    def test_rule_uniqueness_is_scoped(self):
+        ReusableRule.objects.create(
+            name="Versioned", rule_definition={"text": "global"}, version=1,
+            scope=ReusableRule.Scope.GLOBAL,
+        )
+        ReusableRule.objects.create(
+            name="Versioned", rule_definition={"text": "property"}, version=1,
+            rule_type=ReusableRule.RuleType.EXTRACTION,
+            scope=ReusableRule.Scope.POLICY_TYPE,
+            policy_line="Property", policy_type="Stock",
+        )
+        ReusableRule.objects.create(
+            name="Versioned", rule_definition={"text": "v2"}, version=2,
+            scope=ReusableRule.Scope.GLOBAL,
+        )
+
+        with self.assertRaises(ValidationError):
+            ReusableRule.objects.create(
+                name="Versioned", rule_definition={"text": "dup global"}, version=1,
+                scope=ReusableRule.Scope.GLOBAL,
+            )
+        with self.assertRaises(ValidationError):
+            ReusableRule.objects.create(
+                name="Versioned", rule_definition={"text": "dup property"}, version=1,
+                scope=ReusableRule.Scope.POLICY_TYPE,
+                policy_line="Property", policy_type="Stock",
+            )
+
+        # bulk_create bypasses save()/full_clean(), so the DB constraint still protects data.
         with self.assertRaises(IntegrityError):
-            ReusableRule.objects.create(name="Versioned", rule_definition={"text": "dup"}, version=1)
+            ReusableRule.objects.bulk_create([
+                ReusableRule(
+                    name="Versioned", rule_definition={"text": "dup global"}, version=1,
+                    scope=ReusableRule.Scope.GLOBAL,
+                )
+            ])
 
 
 class ValidationIssueModelTests(TestCase):
@@ -718,9 +798,11 @@ class ValidationIssueModelTests(TestCase):
         case_b = self.create_case(report_number="VI-B")
         fact_b = self.create_fact(case_b)
 
-        issue = ValidationIssue(case=case_a, message="Cross-case fact", related_fact=fact_b)
         with self.assertRaises(ValidationError):
-            issue.full_clean()
+            ValidationIssue.objects.create(
+                case=case_a, message="Cross-case fact", related_fact=fact_b,
+            )
+        self.assertEqual(ValidationIssue.objects.count(), 0)
 
     def test_issues_are_isolated_by_case(self):
         case_a = self.create_case(report_number="VI-ISO-A")
@@ -757,11 +839,11 @@ class ValidationIssueModelTests(TestCase):
 
     def test_open_issue_cannot_have_resolution_details(self):
         case = self.create_case(report_number="VI-OPEN")
-        issue = ValidationIssue(
-            case=case,
-            status=ValidationIssue.Status.OPEN,
-            message="Missing invoice.",
-            resolution_note="Premature resolution",
-        )
         with self.assertRaises(ValidationError):
-            issue.full_clean()
+            ValidationIssue.objects.create(
+                case=case,
+                status=ValidationIssue.Status.OPEN,
+                message="Missing invoice.",
+                resolution_note="Premature resolution",
+            )
+        self.assertEqual(ValidationIssue.objects.count(), 0)

@@ -4,7 +4,16 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.utils import timezone
 from django.utils.text import get_valid_filename
+
+
+class ValidatedSaveMixin:
+    """Run model validation on normal save() so cross-case rules cannot be bypassed."""
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
 
 
 class Case(models.Model):
@@ -127,7 +136,7 @@ class SurveyNote(models.Model):
         return f"{self.case.survey_report_number} - note by {self.author_name}"
 
 
-class ExtractedFact(models.Model):
+class ExtractedFact(ValidatedSaveMixin, models.Model):
     """Structured fact extracted from a case document or survey note, with inline evidence."""
 
     case = models.ForeignKey(
@@ -251,13 +260,14 @@ class ReportArtifact(models.Model):
                     format=self.format,
                     is_current=True,
                 ).exclude(pk=self.pk).update(is_current=False)
+            self.full_clean()
             super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.format} v{self.version}"
 
 
-class ReviewRecord(models.Model):
+class ReviewRecord(ValidatedSaveMixin, models.Model):
     """Human review decision for a generated report artifact."""
 
     class Decision(models.TextChoices):
@@ -290,6 +300,7 @@ class ReviewRecord(models.Model):
         default=Decision.PENDING,
     )
     comments = models.TextField(blank=True, default="")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -303,11 +314,18 @@ class ReviewRecord(models.Model):
         if self.report_artifact_id and self.case_id and self.report_artifact.case_id != self.case_id:
             raise ValidationError({"report_artifact": "Report artifact must belong to the same case."})
 
+    def save(self, *args, **kwargs):
+        if self.decision == self.Decision.PENDING:
+            self.reviewed_at = None
+        elif self.reviewed_at is None:
+            self.reviewed_at = timezone.now()
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.case.survey_report_number} - {self.decision} by {self.reviewer_name}"
 
 
-class CaseCorrection(models.Model):
+class CaseCorrection(ValidatedSaveMixin, models.Model):
     """Correction made to a case value, preserving original and corrected values."""
 
     case = models.ForeignKey(
@@ -363,7 +381,7 @@ class CaseCorrection(models.Model):
         return f"{self.case.survey_report_number} - {self.field_key}"
 
 
-class ReusableRule(models.Model):
+class ReusableRule(ValidatedSaveMixin, models.Model):
     """Approved reusable rule scoped globally or to a specific policy line/type."""
 
     class Scope(models.TextChoices):
@@ -410,8 +428,8 @@ class ReusableRule(models.Model):
         verbose_name_plural = "Reusable Rules"
         constraints = [
             models.UniqueConstraint(
-                fields=["name", "version"],
-                name="unique_reusable_rule_name_version",
+                fields=["name", "version", "scope", "policy_line", "policy_type"],
+                name="unique_reusable_rule_scope_version",
             )
         ]
 
@@ -435,7 +453,7 @@ class ReusableRule(models.Model):
         return f"[{self.scope}] {self.name} v{self.version}"
 
 
-class ValidationIssue(models.Model):
+class ValidationIssue(ValidatedSaveMixin, models.Model):
     """Missing, inconsistent or questionable information on a case needing attention."""
 
     class Severity(models.TextChoices):
