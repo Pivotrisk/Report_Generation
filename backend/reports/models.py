@@ -315,10 +315,17 @@ class ReviewRecord(ValidatedSaveMixin, models.Model):
             raise ValidationError({"report_artifact": "Report artifact must belong to the same case."})
 
     def save(self, *args, **kwargs):
+        previous_reviewed_at = self.reviewed_at
         if self.decision == self.Decision.PENDING:
             self.reviewed_at = None
         elif self.reviewed_at is None:
             self.reviewed_at = timezone.now()
+
+        if self.reviewed_at != previous_reviewed_at:
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"reviewed_at"}
+
         super().save(*args, **kwargs)
 
     def __str__(self):

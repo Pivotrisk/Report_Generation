@@ -444,6 +444,27 @@ class ReviewRecordModelTests(TestCase):
         )
         self.assertIsNotNone(approved.reviewed_at)
 
+    def test_reviewed_at_persisted_when_update_fields_omits_it(self):
+        case = self.create_case(report_number="RR-UF")
+        artifact = self.create_artifact(case)
+        review = ReviewRecord.objects.create(
+            case=case, report_artifact=artifact, reviewer_name="R",
+            decision=ReviewRecord.Decision.PENDING,
+        )
+        self.assertIsNone(review.reviewed_at)
+
+        review.decision = ReviewRecord.Decision.APPROVED
+        review.save(update_fields=["decision"])
+        review.refresh_from_db()
+        self.assertEqual(review.decision, ReviewRecord.Decision.APPROVED)
+        self.assertIsNotNone(review.reviewed_at)
+
+        review.decision = ReviewRecord.Decision.PENDING
+        review.save(update_fields=["decision"])
+        review.refresh_from_db()
+        self.assertEqual(review.decision, ReviewRecord.Decision.PENDING)
+        self.assertIsNone(review.reviewed_at)
+
     def test_review_artifact_must_belong_to_same_case(self):
         case_a = self.create_case(report_number="RR-A")
         case_b = self.create_case(report_number="RR-B")

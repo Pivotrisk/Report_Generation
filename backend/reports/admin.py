@@ -149,7 +149,7 @@ class ReviewRecordAdmin(admin.ModelAdmin):
         "case__survey_report_number",
         "case__name_of_insured",
     )
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("created_at", "updated_at", "reviewed_at")
 
 
 @admin.register(CaseCorrection)
