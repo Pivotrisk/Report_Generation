@@ -19,9 +19,20 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+#for importing frontend_home view
+from django.views.static import serve
+from .views import frontend_home
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('reports.urls')),  # Include the reports app URLs
+    
+    path("", frontend_home, name="frontend_home"),
+    path(
+        "style/<path:path>",
+        serve,
+        {"document_root": str(settings.BASE_DIR.parent / "style")},
+    ),
 ]
 
 if settings.DEBUG:

@@ -355,25 +355,73 @@
       generateBtn.textContent = "Generate Report";
     }
 
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      if (!form.reportValidity()) return;
+    function getCookie(name) {
+        const cookies = document.cookie.split(";");
 
-      generateBtn.disabled = true;
-      generateBtn.textContent = "Generating...";
-      viewReportBtn.hidden = true;
-      reportSection.hidden = true;
-      setStatus("is-processing", "Generating report, please wait...");
+        for (const cookie of cookies) {
+          const item = cookie.trim();
 
-      // Simulated processing step. Replace with a real fetch() call when a backend endpoint is available.
-      window.setTimeout(() => {
-        buildReport();
-        setStatus("is-success", "Report generated successfully. Click \"View Report\" to open it.");
-        generateBtn.disabled = false;
-        generateBtn.textContent = "Generate Report";
-        viewReportBtn.hidden = false;
-      }, 1200);
-    });
+          if (item.startsWith(name + "=")) {
+            return decodeURIComponent(item.substring(name.length + 1));
+          }
+        }
+
+        return "";
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        if (!form.reportValidity()) return;
+
+        generateBtn.disabled = true;
+        generateBtn.textContent = "Saving...";
+        viewReportBtn.hidden = true;
+        reportSection.hidden = true;
+
+        setStatus("is-processing", "Saving case details...");
+
+        const payload = {
+          name_of_insurer_company: getFieldValue("name_of_insurer_company"),
+          lob: getFieldValue("lob"),
+          name_of_insured: getFieldValue("name_of_insured"),
+          survey_date: getFieldValue("survey_date"),
+          place_of_survey: getFieldValue("place_of_survey"),
+          survey_report_number: getFieldValue("survey_report_number"),
+          type_of_policy: getFieldValue("type_of_policy"),
+          surveyed_by: getFieldValue("surveyed_by"),
+          surveyed_by_other: getFieldValue("surveyed_by_other")
+        };
+
+        try {
+          const response = await fetch("/api/cases/", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify(payload)
+          });
+
+          const result = await response.json();
+
+          if (!response.ok) {
+            throw new Error(result.error || JSON.stringify(result));
+          }
+
+          setStatus(
+            "is-success",
+            `Case saved successfully. Case ID: ${result.case_id}`
+          );
+
+          generateBtn.textContent = "Case Saved";
+
+        } catch (error) {
+          setStatus("is-error", error.message);
+          generateBtn.disabled = false;
+          generateBtn.textContent = "Generate Report";
+        }
+      });
 
     viewReportBtn.addEventListener("click", () => {
       reportSection.hidden = false;
