@@ -1,10 +1,13 @@
+import shutil
+import tempfile
 from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
-from django.test import TestCase
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from .models import Case, CaseCorrection, CaseDocument, ExtractedFact, ReportArtifact, ReusableRule, ReviewRecord, SurveyNote, ValidationIssue
@@ -85,7 +88,6 @@ class SurveyNoteModelTests(TestCase):
 
         self.assertEqual(case.survey_notes.count(), 1)
         self.assertEqual(case.survey_notes.first(), note)
-from django.core.files.uploadedfile import SimpleUploadedFile
 
 
 class ExtractedFactModelTests(TestCase):
@@ -868,3 +870,175 @@ class ValidationIssueModelTests(TestCase):
                 resolution_note="Premature resolution",
             )
         self.assertEqual(ValidationIssue.objects.count(), 0)
+
+
+class CaseDetailAPITests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.media_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media_dir, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media_dir)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def create_case(self, report_number="SR-001", surveyed_by="Others", surveyed_by_other="Krishna Aryal"):
+        return Case.objects.create(
+            name_of_insurer_company="Nepal Insurance Company Limited",
+            lob=Case.LOB.PROPERTY,
+            name_of_insured="ABC Manufacturing Pvt. Ltd.",
+            survey_date=date(2026, 12, 20),
+            place_of_survey="Kathmandu",
+            survey_report_number=report_number,
+            type_of_policy="Assets",
+            surveyed_by=surveyed_by,
+            surveyed_by_other=surveyed_by_other,
+        )
+
+    def create_document(self, case, name, file_type, content, content_type):
+        return CaseDocument.objects.create(
+            case=case,
+            file=SimpleUploadedFile(name, content, content_type=content_type),
+            file_type=file_type,
+            original_filename=name,
+            content_type=content_type,
+            file_size=len(content),
+        )
+
+    def test_existing_case_without_documents_or_notes(self):
+        case = self.create_case()
+        case_count = Case.objects.count()
+        document_count = CaseDocument.objects.count()
+        note_count = SurveyNote.objects.count()
+
+        response = self.client.get(f"/api/cases/{case.id}/")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(
+            data["case"],
+            {
+                "id": case.id,
+                "name_of_insurer_company": case.name_of_insurer_company,
+                "lob": case.lob,
+                "name_of_insured": case.name_of_insured,
+                "survey_date": "2026-12-20",
+                "place_of_survey": case.place_of_survey,
+                "survey_report_number": case.survey_report_number,
+                "type_of_policy": case.type_of_policy,
+                "surveyed_by": "Others",
+                "surveyed_by_other": "Krishna Aryal",
+                "surveyor_name": "Krishna Aryal",
+                "status": case.status,
+                "created_at": case.created_at.isoformat(),
+                "updated_at": case.updated_at.isoformat(),
+            },
+        )
+        self.assertEqual(data["documents"], [])
+        self.assertEqual(data["survey_notes"], [])
+        self.assertEqual(Case.objects.count(), case_count)
+        self.assertEqual(CaseDocument.objects.count(), document_count)
+        self.assertEqual(SurveyNote.objects.count(), note_count)
+
+    def test_case_documents_and_photos_returned(self):
+        case = self.create_case(report_number="SR-DOC")
+        pdf = self.create_document(
+            case, "policy.pdf", CaseDocument.FileType.DOCUMENT,
+            b"%PDF-1.4 test", "application/pdf",
+        )
+        photo = self.create_document(
+            case, "damage.png", CaseDocument.FileType.PHOTO,
+            b"image-bytes", "image/png",
+        )
+
+        response = self.client.get(f"/api/cases/{case.id}/")
+
+        self.assertEqual(response.status_code, 200)
+        documents = response.json()["documents"]
+        self.assertEqual(len(documents), 2)
+
+        self.assertEqual(documents[0]["id"], pdf.id)
+        self.assertEqual(documents[0]["case_id"], case.id)
+        self.assertEqual(documents[0]["file_type"], "document")
+        self.assertEqual(documents[0]["original_filename"], "policy.pdf")
+        self.assertEqual(documents[0]["content_type"], "application/pdf")
+        self.assertEqual(documents[0]["file_size"], len(b"%PDF-1.4 test"))
+        self.assertEqual(documents[0]["uploaded_at"], pdf.uploaded_at.isoformat())
+        self.assertIn("/media/cases/", documents[0]["url"])
+        self.assertTrue(documents[0]["url"].endswith("policy.pdf"))
+
+        self.assertEqual(documents[1]["id"], photo.id)
+        self.assertEqual(documents[1]["case_id"], case.id)
+        self.assertEqual(documents[1]["file_type"], "photo")
+        self.assertEqual(documents[1]["original_filename"], "damage.png")
+        self.assertEqual(documents[1]["content_type"], "image/png")
+        self.assertEqual(documents[1]["file_size"], len(b"image-bytes"))
+        self.assertEqual(documents[1]["uploaded_at"], photo.uploaded_at.isoformat())
+        self.assertTrue(documents[1]["url"].endswith("damage.png"))
+
+    def test_multiple_survey_notes_returned(self):
+        case = self.create_case(report_number="SR-NOTES")
+        first = SurveyNote.objects.create(
+            case=case, note="Water damage in the storage area.", author_name="Krishna Aryal",
+        )
+        second = SurveyNote.objects.create(
+            case=case, note="Stock valuation confirmed.", author_name="Udaya Raj Adhikari",
+        )
+
+        response = self.client.get(f"/api/cases/{case.id}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["survey_notes"],
+            [
+                {
+                    "id": first.id,
+                    "note": first.note,
+                    "author_name": first.author_name,
+                    "created_at": first.created_at.isoformat(),
+                    "updated_at": first.updated_at.isoformat(),
+                },
+                {
+                    "id": second.id,
+                    "note": second.note,
+                    "author_name": second.author_name,
+                    "created_at": second.created_at.isoformat(),
+                    "updated_at": second.updated_at.isoformat(),
+                },
+            ],
+        )
+
+    def test_excludes_records_belonging_to_another_case(self):
+        case = self.create_case(report_number="SR-OWN")
+        other = self.create_case(report_number="SR-OTHER")
+        own_doc = self.create_document(
+            case, "own.pdf", CaseDocument.FileType.DOCUMENT,
+            b"%PDF-own", "application/pdf",
+        )
+        other_doc = self.create_document(
+            other, "other.pdf", CaseDocument.FileType.DOCUMENT,
+            b"%PDF-other", "application/pdf",
+        )
+        own_note = SurveyNote.objects.create(case=case, note="Own note", author_name="A")
+        other_note = SurveyNote.objects.create(case=other, note="Other note", author_name="B")
+
+        response = self.client.get(f"/api/cases/{case.id}/")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual([d["id"] for d in data["documents"]], [own_doc.id])
+        self.assertNotIn(other_doc.id, [d["id"] for d in data["documents"]])
+        self.assertEqual([n["id"] for n in data["survey_notes"]], [own_note.id])
+        self.assertNotIn(other_note.id, [n["id"] for n in data["survey_notes"]])
+
+    def test_non_existent_case_returns_404(self):
+        response = self.client.get("/api/cases/99999/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("error", response.json())
+
+    def test_post_request_rejected_with_405(self):
+        case = self.create_case(report_number="SR-405")
+
+        response = self.client.post(f"/api/cases/{case.id}/", data={})
+
+        self.assertEqual(response.status_code, 405)

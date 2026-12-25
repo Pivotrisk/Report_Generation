@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .models import Case, CaseDocument, SurveyNote
 
@@ -298,4 +298,50 @@ def case_notes(request, case_id):
             "author_name": survey_note.author_name,
         },
         status=201,
+    )
+
+
+@require_GET
+def case_detail(request, case_id):
+    case = Case.objects.filter(pk=case_id).first()
+    if case is None:
+        return JsonResponse(
+            {"error": f"Case with id {case_id} does not exist."},
+            status=404,
+        )
+
+    return JsonResponse(
+        {
+            "case": {
+                "id": case.id,
+                "name_of_insurer_company": case.name_of_insurer_company,
+                "lob": case.lob,
+                "name_of_insured": case.name_of_insured,
+                "survey_date": case.survey_date.isoformat(),
+                "place_of_survey": case.place_of_survey,
+                "survey_report_number": case.survey_report_number,
+                "type_of_policy": case.type_of_policy,
+                "surveyed_by": case.surveyed_by,
+                "surveyed_by_other": case.surveyed_by_other,
+                "surveyor_name": case.surveyor_name,
+                "status": case.status,
+                "created_at": case.created_at.isoformat(),
+                "updated_at": case.updated_at.isoformat(),
+            },
+            "documents": [
+                _document_payload(document, request)
+                for document in case.documents.all()
+            ],
+            "survey_notes": [
+                {
+                    "id": note.id,
+                    "note": note.note,
+                    "author_name": note.author_name,
+                    "created_at": note.created_at.isoformat(),
+                    "updated_at": note.updated_at.isoformat(),
+                }
+                for note in case.survey_notes.all()
+            ],
+        },
+        status=200,
     )
