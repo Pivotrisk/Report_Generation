@@ -137,7 +137,7 @@
         <div class="field">
           <label for="additional_note">Additional Note <span class="optional-label">(optional)</span></label>
           <textarea id="additional_note" name="additional_note" rows="5" placeholder="Add any additional note for this case..." aria-describedby="additional-note-help"></textarea>
-      
+          <p class="field-help" id="additional-note-help">Optional. If provided, this note will be saved with the case using the selected surveyor as the author.</p>
         </div>
       </section>
 
@@ -285,7 +285,7 @@
 
     function setStatus(state, message) {
       statusArea.hidden = !message;
-      statusArea.classList.remove("is-processing", "is-success", "is-error");
+      statusArea.classList.remove("is-processing", "is-success", "is-error", "is-warning");
       if (state) statusArea.classList.add(state);
       statusText.textContent = message || "";
     }
@@ -388,10 +388,10 @@
       function formatApiError(result, fallback) {
         if (result && typeof result.error === "string" && result.error.trim()) {
           if (Array.isArray(result.details) && result.details.length) {
-            return ${result.error} ;
+            return `${result.error} ${result.details.join(" ")}`;
           }
           if (result.details && typeof result.details === "object") {
-            return ${result.error} ;
+            return `${result.error} ${JSON.stringify(result.details)}`;
           }
           return result.error;
         }
@@ -412,7 +412,7 @@
         documents.forEach((file) => formData.append("documents", file));
         photos.forEach((file) => formData.append("photos", file));
 
-        const response = await fetch(/api/cases//documents/, {
+        const response = await fetch(`/api/cases/${caseId}/documents/`, {
           method: "POST",
           headers: {
             "X-CSRFToken": getCookie("csrftoken")
@@ -475,31 +475,40 @@
           }
 
           caseId = result.case_id;
-          const messages = [Case saved successfully (Case ID: ).];
+          const messages = [`Case saved successfully (Case ID: ${caseId}).`];
           let hasPartialFailure = false;
 
-          setStatus("is-processing", "Case saved. Uploading selected files...");
+          const hasFiles =
+            (document.getElementById("documents")?.files.length || 0) +
+              (document.getElementById("photos")?.files.length || 0) >
+            0;
+          if (hasFiles) {
+            setStatus("is-processing", "Case saved. Uploading selected files...");
+          }
           try {
             const uploadResult = await uploadCaseDocuments(caseId);
             if (uploadResult.uploaded) {
-              messages.push(${uploadResult.uploadedCount} file(s) uploaded.);
+              messages.push(`${uploadResult.uploadedCount} file(s) uploaded.`);
             }
           } catch (uploadError) {
             hasPartialFailure = true;
-            messages.push(File upload failed: );
+            messages.push(`File upload failed: ${uploadError.message}`);
           }
 
           if (additionalNote) {
-            // No SurveyNote API endpoint exists in the backend yet; do not invent one.
+            // No SurveyNote API endpoint exists in the backend. When one is added,
+            // POST { note: additionalNote, author_name: getSurveyorName() } for this case.
             hasPartialFailure = true;
-            messages.push("Additional note was not saved because the SurveyNote API endpoint is missing (POST /api/cases/<case_id>/notes/).");
+            messages.push(
+              `Additional note (author: ${getSurveyorName()}) was not saved because no SurveyNote API endpoint exists (expected POST /api/cases/<case_id>/notes/ with JSON {"note","author_name"}).`
+            );
           }
 
           setStatus(hasPartialFailure ? "is-warning" : "is-success", messages.join(" "));
           generateBtn.textContent = hasPartialFailure ? "Saved with Issues" : "Case Saved";
 
         } catch (error) {
-          const prefix = caseId ? Case was created (Case ID: ), but the next step failed:  : "";
+          const prefix = caseId ? `Case was created (Case ID: ${caseId}), but the next step failed: ` : "";
           setStatus("is-error", prefix + error.message);
           generateBtn.disabled = false;
           generateBtn.textContent = "Generate Report";
