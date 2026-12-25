@@ -133,6 +133,14 @@
         </div>
       </section>
 
+      <section class="note-section">
+        <div class="field">
+          <label for="additional_note">Additional Note <span class="optional-label">(optional)</span></label>
+          <textarea id="additional_note" name="additional_note" rows="5" placeholder="Add any additional note for this case..." aria-describedby="additional-note-help"></textarea>
+      
+        </div>
+      </section>
+
       <div class="actions">
         <button type="reset" class="btn-secondary">Reset</button>
         <button type="submit" class="btn-primary" id="generateBtn">Generate Report</button>
@@ -369,6 +377,60 @@
         return "";
       }
 
+      async function readJson(response) {
+        try {
+          return await response.json();
+        } catch {
+          return {};
+        }
+      }
+
+      function formatApiError(result, fallback) {
+        if (result && typeof result.error === "string" && result.error.trim()) {
+          if (Array.isArray(result.details) && result.details.length) {
+            return ${result.error} ;
+          }
+          if (result.details && typeof result.details === "object") {
+            return ${result.error} ;
+          }
+          return result.error;
+        }
+        return fallback;
+      }
+
+      async function uploadCaseDocuments(caseId) {
+        const documentsInput = document.getElementById("documents");
+        const photosInput = document.getElementById("photos");
+        const documents = documentsInput ? Array.from(documentsInput.files) : [];
+        const photos = photosInput ? Array.from(photosInput.files) : [];
+
+        if (documents.length === 0 && photos.length === 0) {
+          return { uploaded: false, uploadedCount: 0 };
+        }
+
+        const formData = new FormData();
+        documents.forEach((file) => formData.append("documents", file));
+        photos.forEach((file) => formData.append("photos", file));
+
+        const response = await fetch(/api/cases//documents/, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": getCookie("csrftoken")
+          },
+          body: formData
+        });
+
+        const result = await readJson(response);
+        if (!response.ok) {
+          throw new Error(formatApiError(result, "Failed to upload case documents."));
+        }
+
+        return {
+          uploaded: true,
+          uploadedCount: typeof result.uploaded_count === "number" ? result.uploaded_count : documents.length + photos.length
+        };
+      }
+
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
 
@@ -393,6 +455,9 @@
           surveyed_by_other: getFieldValue("surveyed_by_other")
         };
 
+        const additionalNote = getFieldValue("additional_note");
+        let caseId = null;
+
         try {
           const response = await fetch("/api/cases/", {
             method: "POST",
@@ -403,21 +468,39 @@
             body: JSON.stringify(payload)
           });
 
-          const result = await response.json();
+          const result = await readJson(response);
 
           if (!response.ok) {
-            throw new Error(result.error || JSON.stringify(result));
+            throw new Error(formatApiError(result, "Failed to save case details."));
           }
 
-          setStatus(
-            "is-success",
-            `Case saved successfully. Case ID: ${result.case_id}`
-          );
+          caseId = result.case_id;
+          const messages = [Case saved successfully (Case ID: ).];
+          let hasPartialFailure = false;
 
-          generateBtn.textContent = "Case Saved";
+          setStatus("is-processing", "Case saved. Uploading selected files...");
+          try {
+            const uploadResult = await uploadCaseDocuments(caseId);
+            if (uploadResult.uploaded) {
+              messages.push(${uploadResult.uploadedCount} file(s) uploaded.);
+            }
+          } catch (uploadError) {
+            hasPartialFailure = true;
+            messages.push(File upload failed: );
+          }
+
+          if (additionalNote) {
+            // No SurveyNote API endpoint exists in the backend yet; do not invent one.
+            hasPartialFailure = true;
+            messages.push("Additional note was not saved because the SurveyNote API endpoint is missing (POST /api/cases/<case_id>/notes/).");
+          }
+
+          setStatus(hasPartialFailure ? "is-warning" : "is-success", messages.join(" "));
+          generateBtn.textContent = hasPartialFailure ? "Saved with Issues" : "Case Saved";
 
         } catch (error) {
-          setStatus("is-error", error.message);
+          const prefix = caseId ? Case was created (Case ID: ), but the next step failed:  : "";
+          setStatus("is-error", prefix + error.message);
           generateBtn.disabled = false;
           generateBtn.textContent = "Generate Report";
         }
