@@ -431,6 +431,27 @@
         };
       }
 
+      async function saveCaseNote(caseId, noteText) {
+        const response = await fetch(`/api/cases/${caseId}/notes/`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCookie("csrftoken")
+          },
+          body: JSON.stringify({
+            note: noteText,
+            author_name: getSurveyorName()
+          })
+        });
+
+        const result = await readJson(response);
+        if (!response.ok) {
+          throw new Error(formatApiError(result, "Failed to save additional note."));
+        }
+
+        return result;
+      }
+
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
 
@@ -496,12 +517,20 @@
           }
 
           if (additionalNote) {
-            // No SurveyNote API endpoint exists in the backend. When one is added,
-            // POST { note: additionalNote, author_name: getSurveyorName() } for this case.
-            hasPartialFailure = true;
-            messages.push(
-              `Additional note (author: ${getSurveyorName()}) was not saved because no SurveyNote API endpoint exists (expected POST /api/cases/<case_id>/notes/ with JSON {"note","author_name"}).`
-            );
+            setStatus("is-processing", "Case saved. Saving additional note...");
+            try {
+              const noteResult = await saveCaseNote(caseId, additionalNote);
+              messages.push(
+                noteResult.note_id != null
+                  ? `Additional note saved (Note ID: ${noteResult.note_id}).`
+                  : "Additional note saved."
+              );
+            } catch (noteError) {
+              hasPartialFailure = true;
+              messages.push(
+                `Case was saved, but the additional note was not saved: ${noteError.message}`
+              );
+            }
           }
 
           setStatus(hasPartialFailure ? "is-warning" : "is-success", messages.join(" "));
