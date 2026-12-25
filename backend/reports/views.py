@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .models import Case, CaseDocument
+from .models import Case, CaseDocument, SurveyNote
 
 MAX_DOCUMENT_SIZE = 10 * 1024 * 1024  # 10 MB per PDF
 MAX_PHOTO_SIZE = 10 * 1024 * 1024  # 10 MB per photo
@@ -232,6 +232,70 @@ def case_documents(request, case_id):
             "survey_report_number": case.survey_report_number,
             "uploaded_count": len(created),
             "documents": [_document_payload(doc, request) for doc in created],
+        },
+        status=201,
+    )
+
+
+@require_POST
+def case_notes(request, case_id):
+    case = Case.objects.filter(pk=case_id).first()
+    if case is None:
+        return JsonResponse(
+            {"error": f"Case with id {case_id} does not exist."},
+            status=404,
+        )
+
+    try:
+        data = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"error": "Request body must contain valid JSON."},
+            status=400,
+        )
+
+    if not isinstance(data, dict):
+        return JsonResponse(
+            {"error": "JSON body must be an object."},
+            status=400,
+        )
+
+    note = data.get("note")
+    author_name = data.get("author_name")
+
+    missing = [
+        field for field, value in (("note", note), ("author_name", author_name))
+        if not isinstance(value, str) or not value.strip()
+    ]
+
+    if missing:
+        return JsonResponse(
+            {"error": "Required fields are missing or empty.", "fields": missing},
+            status=400,
+        )
+
+    survey_note = SurveyNote(
+        case=case,
+        note=note.strip(),
+        author_name=author_name.strip(),
+    )
+
+    try:
+        survey_note.full_clean()
+        survey_note.save()
+    except ValidationError as exc:
+        return JsonResponse(
+            {"error": "Survey note is invalid.", "details": exc.message_dict},
+            status=400,
+        )
+
+    return JsonResponse(
+        {
+            "message": "Survey note saved successfully.",
+            "note_id": survey_note.id,
+            "case_id": case.id,
+            "note": survey_note.note,
+            "author_name": survey_note.author_name,
         },
         status=201,
     )
